@@ -46,6 +46,11 @@ export class SecurityGuard {
   }
 
   static async hashPassword(password, salt) {
+  
+   if (!window.isSecureContext || !window.crypto?.subtle) {
+     throw new Error("Conexão só é possível através de canal seguro!");
+     }
+
     const encoder = new TextEncoder();
     const data = encoder.encode(`${salt}:${password}`);
     const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);

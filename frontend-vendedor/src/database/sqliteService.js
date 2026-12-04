@@ -133,7 +133,7 @@ export class SqliteService {
         cliente_id INTEGER NOT NULL,
         representante_id INTEGER NOT NULL,
         data_emissao TEXT NOT NULL,
-        status TEXT DEFAULT 'PENDENTE_SYNC'
+        status TEXT DEFAULT 'PENDENTE_SYNC',
         subtotal REAL NOT NULL,
         total_impostos REAL NOT NULL,
         valor_total REAL NOT NULL,
