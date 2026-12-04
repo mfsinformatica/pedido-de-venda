@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Lock, User, LogIn, ShieldCheck, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { VendaRepository } from "../repositorios/VendaRepository";
+import logo from '../assets/images/logo.png'; 
 
 export function Login({ onLoginSuccess }) {
   const [login, setLogin] = useState("");
@@ -44,6 +45,12 @@ export function Login({ onLoginSuccess }) {
         {/* Cabeçalho institucional no padrão MáximaTech */}
         <div className="max-login-brand">
           <div className="max-login-logo">
+                   
+              <img src={logo} 
+                 alt="MFS Tech" 
+                 className="max-login-avatar"
+              />                            
+
             <ShieldCheck size={30} color="#ffffff" />
           </div>
           <h1 className="max-login-title">Força de Vendas</h1>
@@ -84,7 +91,7 @@ export function Login({ onLoginSuccess }) {
                 color="#7c8b9b"
                 style={{
                   position: "absolute",
-                  left: "12px",
+                  left: "150px",
                   top: "50%",
                   transform: "translateY(-50%)",
                   pointerEvents: "none",
@@ -113,10 +120,10 @@ export function Login({ onLoginSuccess }) {
                 size={17}
                 color="#7c8b9b"
                 style={{
-                  position: "absolute",
-                  left: "12px",
+                  position: "absolute",                  
                   top: "50%",
                   transform: "translateY(-50%)",
+                  marginLeft: "170px",
                   pointerEvents: "none",
                 }}
               />
@@ -129,7 +136,7 @@ export function Login({ onLoginSuccess }) {
                 onChange={(e) => setSenha(e.target.value)}
                 disabled={carregando}
                 className="max-input"
-                style={{ paddingLeft: "38px", paddingRight: "40px" }}
+                style={{ paddingLeft: "28px", paddingRight: "10px" }}
               />
               <button
                 type="button"
@@ -138,7 +145,7 @@ export function Login({ onLoginSuccess }) {
                 aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
                 style={{
                   position: "absolute",
-                  right: "10px",
+                  left: "12px",
                   top: "50%",
                   transform: "translateY(-50%)",
                   background: "none",
@@ -146,8 +153,8 @@ export function Login({ onLoginSuccess }) {
                   cursor: "pointer",
                   color: "#7c8b9b",
                   display: "flex",
-                  alignItems: "center",
-                  padding: "4px",
+                  padding: "10px",
+                  marginLeft: "170px",
                 }}
               >
                 {mostrarSenha ? <EyeOff size={17} /> : <Eye size={17} />}
