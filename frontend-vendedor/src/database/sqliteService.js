@@ -1,47 +1,74 @@
 import initSqlJs from 'sql.js';
+import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { SecurityGuard } from '../security/SecurityGuard';
 
 const DB_STORAGE_KEY = 'mfs_pedido_venda_sqlite_b64';
 
-class SqliteService {
+export class SqliteService {
   constructor() {
     this.db = null;
+    this.dbReadyPromise = null;
   }
 
   async init() {
     if (this.db) return this.db;
+    if (this.dbReadyPromise) return this.dbReadyPromise;
 
-    const SQL = await initSqlJs({
-      locateFile: (file) => `/${file}`,
-    });
+    this.dbReadyPromise = (async () => {
+      try {
+        const SQL = await initSqlJs({
+          ///locateFile: (file) => `/${file}`,
+          locateFile: () => sqlWasmUrl,
+        });
 
-    const savedDbBase64 = localStorage.getItem(DB_STORAGE_KEY);
-    if (savedDbBase64) {
-      const binaryString = atob(savedDbBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
+        const savedDbBase64 = localStorage.getItem(DB_STORAGE_KEY);
+        if (savedDbBase64) {
+          try {
+            const binaryString = atob(savedDbBase64);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+              bytes[i] = binaryString.charCodeAt(i);
+            }
+            this.db = new SQL.Database(bytes);
+          } catch (decodeErr) {
+            console.warn('Banco local corrompido. Recriando banco limpo...', decodeErr);
+            localStorage.removeItem(DB_STORAGE_KEY);
+            this.db = new SQL.Database();
+            await this.createSchema();
+            await this.seedDatabase();
+            this.persist();
+          }
+        } else {
+          this.db = new SQL.Database();
+          await this.createSchema();
+          await this.seedDatabase();
+          this.persist();
+        }
+
+        return this.db;
+      } catch (err) {
+        this.dbReadyPromise = null;
+        console.error('Erro fatal ao inicializar sql.js (verifique o arquivo sql-wasm.wasm):', err);
+        throw err;
       }
-      this.db = new SQL.Database(bytes);
-    } else {
-      this.db = new SQL.Database();
-      await this.createSchema();
-      await this.seedDatabase();
-      this.persist();
-    }
+    })();
 
-    return this.db;
+    return this.dbReadyPromise;
   }
 
   persist() {
     if (!this.db) return;
-    const data = this.db.export();
-    let binary = '';
-    const len = data.byteLength;
-    for (let i = 0; i < len; i++) {
-      binary += String.fromCharCode(data[i]);
+    try {
+      const data = this.db.export();
+      let binary = '';
+      const len = data.byteLength;
+      for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(data[i]);
+      }
+      localStorage.setItem(DB_STORAGE_KEY, btoa(binary));
+    } catch (e) {
+      console.error('Erro ao salvar banco no localStorage (limite de espaço atingido?):', e);
     }
-    localStorage.setItem(DB_STORAGE_KEY, btoa(binary));
   }
 
   async createSchema() {
@@ -106,7 +133,7 @@ class SqliteService {
         cliente_id INTEGER NOT NULL,
         representante_id INTEGER NOT NULL,
         data_emissao TEXT NOT NULL,
-        status TEXT DEFAULT 'NOVO',
+        status TEXT DEFAULT 'PENDENTE_SYNC'
         subtotal REAL NOT NULL,
         total_impostos REAL NOT NULL,
         valor_total REAL NOT NULL,
@@ -149,18 +176,18 @@ class SqliteService {
     const salt = SecurityGuard.generateSalt();
     const senhaHash = await SecurityGuard.hashPassword('Suporte#21', salt);
 
-    this.runPrepared(
+    await this.runPrepared(
       'INSERT INTO usuarios (nome, login, senha_hash, salt) VALUES (?, ?, ?, ?)',
       ['Administrador MFS', 'admin', senhaHash, salt]
     );
 
-    this.runPrepared(
+    await this.runPrepared(
       'INSERT INTO representantes (codigo, nome, email, telefone, percentual_comissao) VALUES (?, ?, ?, ?, ?)',
       ['REP001', 'Carlos Silva (Vendedor Externo)', 'carlos@mfstech.com.br', '(91) 98888-1111', 5.0]
     );
 
-    this.runPrepared('INSERT INTO categoria (nome, descricao) VALUES (?, ?)', ['Bebidas', 'Refrigerantes e Sucos']);
-    this.runPrepared('INSERT INTO categoria (nome, descricao) VALUES (?, ?)', ['Alimentos', 'Grãos e Mercearia']);
+    await this.runPrepared('INSERT INTO categoria (nome, descricao) VALUES (?, ?)', ['Bebidas', 'Refrigerantes e Sucos']);
+    await this.runPrepared('INSERT INTO categoria (nome, descricao) VALUES (?, ?)', ['Alimentos', 'Grãos e Mercearia']);
 
     const produtosSeed = [
       [
@@ -197,26 +224,27 @@ class SqliteService {
     ];
 
     for (const p of produtosSeed) {
-      this.runPrepared(
+      await this.runPrepared(
         `INSERT INTO produtos (codigo_barras, nome, descricao, categoria_id, preco_venda, estoque_atual, aliq_icms, aliq_ibs, aliq_cbs, aliq_is, imagens)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         p
       );
     }
 
-    this.runPrepared(
+    await this.runPrepared(
       `INSERT INTO clientes (cnpj_cpf, razao_social, nome_fantasia, cidade, uf, telefone, email, limite_credito, sincronizado)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ['12.345.678/0001-99', 'Supermercado Pará Ltda', 'Super Pará', 'Belém', 'PA', '(91) 3222-0000', 'compras@superpara.com.br', 15000, 1]
     );
 
-    this.runPrepared(
+    await this.runPrepared(
       'INSERT INTO mensagens (remetente, titulo, conteudo, lida, criado_em) VALUES (?, ?, ?, ?, ?)',
       ['Retaguarda MFS', 'Tabela de Preços Atualizada', 'Bem-vindo ao sistema Pedido de Venda. Sincronize seus pedidos diariamente.', 0, new Date().toISOString()]
     );
   }
 
-  runPrepared(sql, params = []) {
+  async runPrepared(sql, params = []) {
+    await this.init(); // Garante que this.db nunca seja null
     params.forEach((p) => {
       if (typeof p === 'string') SecurityGuard.validateSqlSafe(p);
     });
@@ -227,7 +255,8 @@ class SqliteService {
     this.persist();
   }
 
-  queryPrepared(sql, params = []) {
+  async queryPrepared(sql, params = []) {
+    await this.init(); // Garante que this.db nunca seja null
     params.forEach((p) => {
       if (typeof p === 'string') SecurityGuard.validateSqlSafe(p);
     });
@@ -241,19 +270,21 @@ class SqliteService {
     return results;
   }
 
-  logAudit(nivel, mensagem) {
-    try {
-      this.runPrepared('INSERT INTO audit_logs (nivel, mensagem, criado_em) VALUES (?, ?, ?)', [
-        nivel,
-        SecurityGuard.sanitizeInput(String(mensagem)).slice(0, 500),
-        new Date().toISOString()
-      ]);
-    } catch {
-      // Falha silenciosa para evitar loop infinito de erro
-    }
+ async logAudit(nivel, mensagem) {
+  try {
+    const mensagemSegura = SecurityGuard.sanitizeInput(String(mensagem)).slice(0, 500);
+    await this.runPrepared(
+      'INSERT INTO audit_logs (nivel, mensagem, criado_em) VALUES (?, ?, ?)',
+      [nivel, mensagemSegura, new Date().toISOString()]
+    );
+  } catch (error) {
+    console.warn('Falha ao registrar log de auditoria:', error);
   }
+}
 
-  exportSqliteFile() {
+
+  async exportSqliteFile() {
+    await this.init();
     const data = this.db.export();
     const blob = new Blob([data], { type: 'application/x-sqlite3' });
     const url = URL.createObjectURL(blob);
@@ -267,8 +298,12 @@ class SqliteService {
   resetDatabase() {
     localStorage.removeItem(DB_STORAGE_KEY);
     this.db = null;
+    this.dbReadyPromise = null;
   }
 }
 
 export const sqliteService = new SqliteService();
-
+export const getDatabase = () => sqliteService.init();
+export const exportDatabaseFile = () => sqliteService.exportSqliteFile();
+export const resetDatabase = () => sqliteService.resetDatabase();
+export default sqliteService;

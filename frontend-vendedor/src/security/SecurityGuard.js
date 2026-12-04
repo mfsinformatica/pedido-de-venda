@@ -1,3 +1,5 @@
+import { sqliteService } from '../database/sqliteService'; // ajuste o caminho da pasta se necessário
+
 export class SecurityGuard {
   static MAX_ATTEMPTS = 3;
   static LOCKOUT_TIME_MS = 30000;
@@ -94,7 +96,7 @@ export class SecurityGuard {
     return csrfToken;
   }
 
-  static validateSession() {
+  static validarSession() {
     const raw = sessionStorage.getItem('mfs_session');
     if (!raw) return null;
 
@@ -108,6 +110,14 @@ export class SecurityGuard {
     } catch {
       this.destroySession();
       return null;
+    }
+  }
+
+static async auditLog(nivel, mensagem) {
+    try {
+      await sqliteService.logAudit(nivel, mensagem);
+    } catch (error) {
+      console.warn('Falha registrando log de auditoria:', error);
     }
   }
 

@@ -7,7 +7,7 @@ export class VendaRepository {
     const cleanLogin = SecurityGuard.sanitizeInput(login);
     SecurityGuard.checkBruteForce(cleanLogin);
 
-    const rows = sqliteService.queryPrepared('SELECT * FROM usuarios WHERE login = ?', [cleanLogin]);
+    const rows = await sqliteService.queryPrepared('SELECT * FROM usuarios WHERE login = ?', [cleanLogin]);
     if (rows.length === 0) {
       SecurityGuard.registerLoginFailure(cleanLogin);
       throw new Error('Usuário ou senha inválidos.');
@@ -27,12 +27,12 @@ export class VendaRepository {
     return { user, token };
   }
 
-  static listarClientes() {
+  static async listarClientes() {
     const rows = sqliteService.queryPrepared('SELECT * FROM clientes ORDER BY razao_social ASC');
     return rows.map((r) => new Clientes(r));
   }
 
-  static salvarCliente(clienteObj) {
+  static async salvarCliente(clienteObj) {
     const cliente = clienteObj instanceof Clientes ? clienteObj : new Clientes(clienteObj);
     cliente.validar();
 
@@ -80,23 +80,24 @@ export class VendaRepository {
     });
   }
 
-  static listarProdutos() {
+  static async listarProdutos() {
     const rows = sqliteService.queryPrepared('SELECT * FROM produtos ORDER BY nome ASC');
     return rows.map((r) => new Produtos(r));
   }
 
-  static buscarProdutoPorCodigoBarras(codigo) {
+  static async buscarProdutoPorCodigoBarras(codigo) {
     const clean = SecurityGuard.sanitizeInput(codigo);
     const rows = sqliteService.queryPrepared('SELECT * FROM produtos WHERE codigo_barras = ?', [clean]);
     return rows.length ? new Produtos(rows[0]) : null;
   }
 
-  static listarRepresentantes() {
-    const rows = sqliteService.queryPrepared('SELECT * FROM representantes ORDER BY nome ASC');
+  static async listarRepresentantes() {
+    const res = sqliteService.queryPrepared('SELECT * FROM representantes ORDER BY nome ASC');
+    const rows = Array.isArray(res) ? res : [];
     return rows.map((r) => new Representantes(r));
   }
 
-  static finalizarPedido(pedidoObj) {
+  static async finalizarPedido(pedidoObj) {
     const pedido = pedidoObj instanceof Pedidos ? pedidoObj : new Pedidos(pedidoObj);
     pedido.validar();
 
@@ -153,7 +154,7 @@ export class VendaRepository {
     }
   }
 
-  static historicoComprasPorCliente(clienteId) {
+  static async historicoComprasPorCliente(clienteId) {
     return sqliteService.queryPrepared(
       `SELECT p.id, p.data_emissao, p.status, p.valor_total, p.sincronizado,
               (SELECT COUNT(*) FROM pedido_itens pi WHERE pi.pedido_id = p.id) as qtd_itens
@@ -164,7 +165,7 @@ export class VendaRepository {
     );
   }
 
-  static listarMensagens() {
+  static async listarMensagens() {
     return sqliteService.queryPrepared('SELECT * FROM mensagens ORDER BY criado_em DESC');
   }
 
@@ -184,7 +185,7 @@ export class VendaRepository {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-Token': SecurityGuard.validateSession()?.token || ''
+        'X-CSRF-Token': SecurityGuard.validarSession()?.token || ''
       },
       body: JSON.stringify(payload)
     });

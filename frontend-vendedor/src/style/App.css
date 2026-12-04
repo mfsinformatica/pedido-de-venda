@@ -1,0 +1,13 @@
+/* =========================================================
+   App.css — Limpo para não conflitar com Tailwind e MaximaTechTheme
+   ========================================================= */
+#root {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+}
