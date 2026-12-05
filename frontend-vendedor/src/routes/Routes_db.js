@@ -2,13 +2,13 @@ import { sqliteService } from '../database/sqliteService';
 import { Clientes, Produtos, Representantes, Pedidos } from '../modelos/Entidades';
 import { SecurityGuard } from '../security/SecurityGuard';
 
-export class VendaRepository {
+export class Route_db {
   static async autenticar(login, senha) {
     const cleanLogin = SecurityGuard.sanitizeInput(login);
     SecurityGuard.checkBruteForce(cleanLogin);
 
     const rows = await sqliteService.queryPrepared('SELECT * FROM usuarios WHERE login = ?', [cleanLogin]);
-    if (rows.length === 0) {
+    if (!rows || rows.length === 0) {
       SecurityGuard.registerLoginFailure(cleanLogin);
       throw new Error('Usuário ou senha inválidos.');
     }
@@ -28,45 +28,60 @@ export class VendaRepository {
   }
 
   static async listarClientes() {
-    const rows = sqliteService.queryPrepared('SELECT * FROM clientes ORDER BY razao_social ASC');
+    const res = await sqliteService.queryPrepared('SELECT * FROM clientes ORDER BY razao_social ASC');
+    const rows = Array.isArray(res) ? res : [];
     return rows.map((r) => new Clientes(r));
   }
 
   static async salvarCliente(clienteObj) {
-    const cliente = clienteObj instanceof Clientes ? clienteObj : new Clientes(clienteObj);
-    cliente.validar();
+    const dadosNormalizados = {
+      ...clienteObj,
+      cnpj_cpf: (clienteObj.cnpj_cpf || clienteObj.cnpj || '').replace(/\D/g, ''),
+      logradouro: clienteObj.logradouro || clienteObj.endereco || '',
+    };
 
-    sqliteService.runPrepared(
+    const cliente = dadosNormalizados instanceof Clientes ? dadosNormalizados : new Clientes(dadosNormalizados);
+    if (typeof cliente.validar === 'function') {
+      cliente.validar();
+    }
+
+    await sqliteService.runPrepared(
       `INSERT INTO clientes (cnpj_cpf, razao_social, nome_fantasia, cep, logradouro, numero, bairro, cidade, uf, telefone, email, limite_credito, sincronizado)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       [
         cliente.cnpj_cpf,
-        cliente.razao_social,
-        cliente.nome_fantasia,
-        cliente.cep,
-        cliente.logradouro,
-        cliente.numero,
-        cliente.bairro,
-        cliente.cidade,
-        cliente.uf,
-        cliente.telefone,
-        cliente.email,
-        cliente.limite_credito
+        cliente.razao_social || '',
+        cliente.nome_fantasia || '',
+        cliente.cep || '',
+        cliente.logradouro || '',
+        cliente.numero || '',
+        cliente.bairro || '',
+        cliente.cidade || '',
+        cliente.uf || '',
+        cliente.telefone || '',
+        cliente.email || '',
+        cliente.limite_credito || 0,
       ]
     );
+
+    if (typeof sqliteService.persist === 'function') {
+      sqliteService.persist();
+    }
     sqliteService.logAudit('INFO', `Cliente cadastrado: ${cliente.razao_social}`);
   }
 
   static async consultarCnpjExterno(cnpj) {
-    const limpo = cnpj.replace(/\D/g, '');
-    if (limpo.length !== 14) throw new Error('Informe um CNPJ válido com 14 dígitos.');
+    const xcnpj = (cnpj || '').replace(/\D/g, '');
+    if (xcnpj.length !== 14) throw new Error('Informe um CNPJ válido com 14 dígitos.');
 
-    const res = await fetch(`https://brasilapi.com.br{limpo}`);
+    const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${xcnpj}`);
+
     if (!res.ok) throw new Error('CNPJ não encontrado na base da Receita Federal.');
+
     const data = await res.json();
 
     return new Clientes({
-      cnpj_cpf: limpo,
+      cnpj_cpf: xcnpj,
       razao_social: data.razao_social || '',
       nome_fantasia: data.nome_fantasia || data.razao_social || '',
       cep: data.cep || '',
@@ -81,18 +96,27 @@ export class VendaRepository {
   }
 
   static async listarProdutos() {
-    const rows = sqliteService.queryPrepared('SELECT * FROM produtos ORDER BY nome ASC');
+    const res = await sqliteService.queryPrepared('SELECT * FROM produtos ORDER BY nome ASC');
+    const rows = Array.isArray(res) ? res : [];
     return rows.map((r) => new Produtos(r));
   }
 
   static async buscarProdutoPorCodigoBarras(codigo) {
     const clean = SecurityGuard.sanitizeInput(codigo);
-    const rows = sqliteService.queryPrepared('SELECT * FROM produtos WHERE codigo_barras = ?', [clean]);
+    const res = await sqliteService.queryPrepared('SELECT * FROM produtos WHERE codigo_barras = ?', [clean]);
+    const rows = Array.isArray(res) ? res : [];
     return rows.length ? new Produtos(rows[0]) : null;
   }
 
+  static async buscarClientePorCNPJ(cnpj) {
+    const clean = SecurityGuard.sanitizeInput((cnpj || '').replace(/\D/g, ''));
+    const res = await sqliteService.queryPrepared('SELECT * FROM clientes WHERE cnpj_cpf = ?', [clean]);
+    const rows = Array.isArray(res) ? res : [];
+    return rows.map((r) => new Clientes(r));
+  }
+
   static async listarRepresentantes() {
-    const res = sqliteService.queryPrepared('SELECT * FROM representantes ORDER BY nome ASC');
+    const res = await sqliteService.queryPrepared('SELECT * FROM representantes ORDER BY nome ASC');
     const rows = Array.isArray(res) ? res : [];
     return rows.map((r) => new Representantes(r));
   }
@@ -104,7 +128,7 @@ export class VendaRepository {
     const db = sqliteService.db;
     db.run('BEGIN TRANSACTION;');
     try {
-      sqliteService.runPrepared(
+      await sqliteService.runPrepared(
         `INSERT INTO pedidos (cliente_id, representante_id, data_emissao, status, subtotal, total_impostos, valor_total, observacoes, sincronizado)
          VALUES (?, ?, ?, 'NOVO', ?, ?, ?, ?, 0)`,
         [
@@ -118,10 +142,10 @@ export class VendaRepository {
         ]
       );
 
-      const [{ id: pedidoId }] = sqliteService.queryPrepared('SELECT last_insert_rowid() as id');
+      const [{ id: pedidoId }] = await sqliteService.queryPrepared('SELECT last_insert_rowid() as id');
 
       for (const item of pedido.itens) {
-        sqliteService.runPrepared(
+        await sqliteService.runPrepared(
           `INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario, valor_icms, valor_ibscbs, valor_is, subtotal)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -137,7 +161,7 @@ export class VendaRepository {
         );
 
         // Baixa automática de estoque local
-        sqliteService.runPrepared(
+        await sqliteService.runPrepared(
           'UPDATE produtos SET estoque_atual = estoque_atual - ? WHERE id = ?',
           [item.quantidade, item.produto.id]
         );
@@ -155,7 +179,7 @@ export class VendaRepository {
   }
 
   static async historicoComprasPorCliente(clienteId) {
-    return sqliteService.queryPrepared(
+    return await sqliteService.queryPrepared(
       `SELECT p.id, p.data_emissao, p.status, p.valor_total, p.sincronizado,
               (SELECT COUNT(*) FROM pedido_itens pi WHERE pi.pedido_id = p.id) as qtd_itens
        FROM pedidos p
@@ -166,19 +190,21 @@ export class VendaRepository {
   }
 
   static async listarMensagens() {
-    return sqliteService.queryPrepared('SELECT * FROM mensagens ORDER BY criado_em DESC');
+    return await sqliteService.queryPrepared('SELECT * FROM mensagens ORDER BY criado_em DESC');
   }
 
   static async sincronizarComRetaguarda(apiUrl = 'http://192.168.10') {
-    const pendentes = sqliteService.queryPrepared('SELECT * FROM pedidos WHERE sincronizado = 0');
-    const clientesPendentes = sqliteService.queryPrepared('SELECT * FROM clientes WHERE sincronizado = 0');
+    const pendentes = await sqliteService.queryPrepared('SELECT * FROM pedidos WHERE sincronizado = 0');
+    const clientesPendentes = await sqliteService.queryPrepared('SELECT * FROM clientes WHERE sincronizado = 0');
 
     const payload = {
       clientes: clientesPendentes,
-      pedidos: pendentes.map((p) => ({
-        ...p,
-        itens: sqliteService.queryPrepared('SELECT * FROM pedido_itens WHERE pedido_id = ?', [p.id])
-      }))
+      pedidos: await Promise.all(
+        pendentes.map(async (p) => ({
+          ...p,
+          itens: await sqliteService.queryPrepared('SELECT * FROM pedido_itens WHERE pedido_id = ?', [p.id])
+        }))
+      )
     };
 
     const response = await fetch(`${apiUrl}/sincronizar`, {
@@ -194,12 +220,12 @@ export class VendaRepository {
 
     const dadosAtualizados = await response.json();
 
-    sqliteService.runPrepared('UPDATE pedidos SET sincronizado = 1 WHERE sincronizado = 0');
-    sqliteService.runPrepared('UPDATE clientes SET sincronizado = 1 WHERE sincronizado = 0');
+    await sqliteService.runPrepared('UPDATE pedidos SET sincronizado = 1 WHERE sincronizado = 0');
+    await sqliteService.runPrepared('UPDATE clientes SET sincronizado = 1 WHERE sincronizado = 0');
 
     if (Array.isArray(dadosAtualizados.produtos)) {
       for (const prod of dadosAtualizados.produtos) {
-        sqliteService.runPrepared(
+        await sqliteService.runPrepared(
           `INSERT OR REPLACE INTO produtos (id, codigo_barras, nome, descricao, categoria_id, preco_venda, estoque_atual, aliq_icms, aliq_ibs, aliq_cbs, aliq_is, imagens)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -220,8 +246,10 @@ export class VendaRepository {
       }
     }
 
+    if (typeof sqliteService.persist === 'function') {
+      sqliteService.persist();
+    }
     sqliteService.logAudit('INFO', `Sincronização concluída: ${pendentes.length} pedidos enviados.`);
     return { pedidosEnviados: pendentes.length, clientesEnviados: clientesPendentes.length };
   }
 }
-

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Search,
@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import { ModuleLayout } from './ModuleLayout';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
-import { VendaRepository } from '../repositorios/VendaRepository';
-import { sqliteService} from '../database/sqliteService';
+import { Route_db } from '../routes/Routes_db';
 
 export function ProdutosView({ produtos = [], onVoltar, onAdicionarAoPedido }) {
   const [busca, setBusca] = useState('');
@@ -22,15 +21,21 @@ export function ProdutosView({ produtos = [], onVoltar, onAdicionarAoPedido }) {
   const [scannerAberto, setScannerAberto] = useState(false);
   const [quantidades, setQuantidades] = useState({});
   const [feedback, setFeedback] = useState({ tipo: '', texto: '' });
+  const [categorias, setCategorias] = useState([]);
 
-  // Carrega categorias do SQLite local
-  const categorias = useMemo(() => {
+  useEffect(() => {
+  async function carregarCategorias() {
     try {
-      return SQLiteManager.queryPrepared('SELECT * FROM categoria ORDER BY nome ASC');
-    } catch {
-      return [];
+      const dados = await Route_db.listarCategorias();
+      setCategorias(Array.isArray(dados) ? dados : []);
+    } catch (error) {
+      console.error("Erro ao listar categorias:", error);
+      setCategorias([]);
     }
-  }, []);
+  }
+
+  carregarCategorias();
+}, []);
 
   // Filtra produtos por categoria, nome ou código de barras
   const produtosFiltrados = useMemo(() => {
@@ -77,7 +82,7 @@ export function ProdutosView({ produtos = [], onVoltar, onAdicionarAoPedido }) {
   const handleScanCodigo = (ean) => {
     setScannerAberto(false);
     setBusca(ean);
-    const encontrado = VendaRepository.buscarProdutoPorCodigoBarras(ean);
+    const encontrado = Route_db.buscarProdutoPorCodigoBarras(ean);
     if (encontrado) {
       setFeedback({
         tipo: 'sucesso',

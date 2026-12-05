@@ -3,11 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- em produção habilitar a tag abaixo -->  
+    <!--
+       Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' https://brasilapi.com.br; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests; 
+    --> 
+    
+    <!-- em homologação habilitar a tag abaixo -->      
     <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://192.168.10.*:* https://brasilapi.com.br; frame-ancestors 'none';"
-    />
+     http-equiv="Content-Security-Policy"
+     content="default-src 'self'; script-src 'self' 'unsafe-eval' blob:; worker-src 
+     'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; 
+     connect-src 'self' http://192.168.10.*:* 
+     https://brasilapi.com.br 
+     https://*.brasilapi.com.br;"
+   />
+
     <title>Pedido de Venda - MFS TECH</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   </head>
   <body class="bg-[#e6e6e6] text-gray-800 antialiased">
     <div id="root"></div>

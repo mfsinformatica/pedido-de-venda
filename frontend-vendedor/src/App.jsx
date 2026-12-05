@@ -10,15 +10,14 @@ import {
   WifiOff,
   FileText,
 } from "lucide-react";
-import { SecurityGuard } from "./security/SecurityGuard";
-import { getDatabase, exportDatabaseFile, resetDatabase } from "./database/sqliteService";
-import { VendaRepository } from "./repositorios/VendaRepository";
-import { Login } from "./componentes/Login";
-import { DashboardGrid } from "./componentes/DashboardGrid";
-import { ModuleLayout } from "./componentes/ModuleLayout";
-import { ClientesView } from "./componentes/ClientesView";
-import { ProdutosView } from "./componentes/ProdutosView";
-import { PedidosView } from "./componentes/PedidosView";
+import { SecurityGuard } from './security/SecurityGuard';
+import { Route_db } from './routes/Routes_db';
+import { Login } from './componentes/Login';
+import { FormPrincipal } from './componentes/FormPrincipal';
+import { ModuleLayout } from './componentes/ModuleLayout';
+import { ClientesView } from './componentes/ClientesView';
+import { ProdutosView } from './componentes/ProdutosView';
+import { PedidosView } from './componentes/PedidosView';
 
 class GlobalErrorBoundary extends React.Component {
   constructor(props) {
@@ -68,27 +67,37 @@ export default function App() {
   const [home, setHome] = useState("home");
   const [online, setOnline] = useState(navigator.onLine);
   const [autoSync, setAutoSync] = useState(true);
-  const [pendentesCount, setPendentesCount] = useState(0);
+  const [pendenteSyncCount, setPendentesSyncCount] = useState(0);
   const [statusSync, setStatusSync] = useState("");
   const [apiHost, setApiHost] = useState("http://192.168.10.10:3001/api/sync");
+  const [clientes, setClientes] = useState([]);
 
   const [dadosAux, setDadosAux] = useState({
-    representantes: [],
+    // representantes: [],
     mensagens: [],
     logs: [],
     resumo: { total: 0, qtd: 0 },
   });
 
-  const obterIndicadores = useCallback(async () => {
+  const carregarClientes = useCallback(async () => {
+    try {
+      const lista = await Route_db.listarClientes();
+      setClientes(Array.isArray(lista) ? lista : []);
+    } catch (err) {
+      SecurityGuard.auditLog("ERRO", err?.message || "Falha ao listar clientes");
+    }
+  }, []);
+
+  const getDadosParaSync = useCallback(async () => {
     try {
       const db = await getDatabase();
 
-      const pendido_pendente = db.exec("SELECT COUNT(*) FROM pedidos WHERE status = 'PENDENTE_SYNC'");
-      setPendentesCount(pendido_pendente.length ? pendido_pendente[0].values[0][0] : 0);
+      const pendido_pendente = db.exec("SELECT COUNT(*) FROM pedidos WHERE status = 'NOVO'");
+      setPendentesSyncCount(pendido_pendente.length ? pendido_pendente[0].values[0][0] : 0);
 
       const total_pedido = db.exec("SELECT COUNT(*), COALESCE(SUM(valor_total), 0) FROM pedidos");
 
-      const lstRepresentante = await VendaRepository.listarRepresentantes();
+      // const lstRepresentante = await VendaRepository.listarRepresentantes();
 
       const msgRes = db.exec("SELECT * FROM mensagens ORDER BY criado_em DESC");
       const mensagens = msgRes.length
@@ -100,7 +109,7 @@ export default function App() {
       const logs = JSON.parse(localStorage.getItem("mfs_audit_logs") || "[]");
 
       setDadosAux({
-        representantes: lstRepresentante,
+        //   representantes: lstRepresentante,
         mensagens,
         logs,
         resumo: {
@@ -109,7 +118,7 @@ export default function App() {
         },
       });
     } catch (err) {
-      SecurityGuard.auditLog("ERRO", err?.message || "Falha ao atualizar indicadores");
+      SecurityGuard.auditLog("ERRO", err?.message || "Falha ao obter dados para sincronização");
     }
   }, []);
 
@@ -126,8 +135,8 @@ export default function App() {
       }
       if (!silencioso) setStatusSync("Sincronizando com a retaguarda...");
       try {
-        const res = await VendaRepository.sincronizarComRetaguarda(apiHost);
-        await obterIndicadores();
+        const res = await Route_db.sincronizarComRetaguarda(apiHost);
+        await getDadosParaSync();
         if (res.sincronizados > 0) {
           SecurityGuard.auditLog("SYNC_SUCESSO", `${res.sincronizados} pedido(s) sincronizado(s).`);
           setStatusSync(`Sincronizado! ${res.sincronizados} pedido(s) enviado(s) com sucesso.`);
@@ -138,8 +147,13 @@ export default function App() {
         if (!silencioso) setStatusSync(`Falha na sincronização: ${err.message}`);
       }
     },
-    [apiHost, obterIndicadores]
+    [apiHost, getDadosParaSync]
   );
+
+  useEffect(() => {
+  if (!session) return;
+  carregarClientes();
+  }, [session, home, carregarClientes]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -158,7 +172,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
-    obterIndicadores();
+    getDadosParaSync();
 
     if (import.meta.env.DEV) {
       console.log("Iniciando monitoramento de sincronização automática a cada 60s...");
@@ -166,13 +180,13 @@ export default function App() {
 
     if (!autoSync) return;
     const interval = setInterval(() => {
-      if (navigator.onLine && pendentesCount > 0) {
+      if (navigator.onLine && pendenteSyncCount > 0) {
         executarSincronizacao(true);
       }
     }, 60000);
 
     return () => clearInterval(interval);
-  }, [session, home, autoSync, pendentesCount, obterIndicadores, executarSincronizacao]);
+  }, [session, home, autoSync, pendenteSyncCount, getDadosParaSync, executarSincronizacao]);
 
   function handleLogout() {
     SecurityGuard.auditLog("LOGOUT", `Sessão encerrada por ${session?.username || "usuário"}`);
@@ -192,11 +206,11 @@ export default function App() {
   if (home === "home") {
     return (
       <GlobalErrorBoundary>
-        <DashboardGrid
+        <FormPrincipal
           session={session}
           onNavigate={setHome}
           onLogout={handleLogout}
-          pendentesCount={pendentesCount}
+          pendentesCount={pendenteSyncCount}
         />
       </GlobalErrorBoundary>
     );
@@ -222,12 +236,22 @@ export default function App() {
         onNavigate={setHome}
         onLogout={handleLogout}
       >
-        {home === "clientes" && <ClientesView />}
+
+        {home === "clientes" && (
+          <ClientesView
+            clientes={clientes}
+            onAtualizarDados={carregarClientes}
+            onVoltar={() => setHome("home")}
+            onNavigate={setHome}
+            onLogout={handleLogout}
+          />
+        )}
+
         {home === "produtos" && <ProdutosView />}
         {home === "pedidos" && (
           <PedidosView
             onPedidoSalvo={async () => {
-              await obterIndicadores();
+              await getDadosParaSync();
               if (autoSync) executarSincronizacao(true);
             }}
           />
@@ -310,7 +334,7 @@ export default function App() {
                 onClick={() => executarSincronizacao(false)}
                 className="w-full bg-[#628d3d] hover:brightness-105 text-white font-bold py-2.5 rounded flex items-center justify-center gap-2 uppercase"
               >
-                <RefreshCw className="w-4 h-4" /> Sincronizar Manualmente ({pendentesCount})
+                <RefreshCw className="w-4 h-4" /> Sincronizar Manualmente ({pendenteSyncCount})
               </button>
 
               {statusSync && (
@@ -371,7 +395,7 @@ export default function App() {
                 onClick={async () => {
                   if (window.confirm("Confirma o reset completo do banco local?")) {
                     await resetDatabase();
-                    await obterIndicadores();
+                    await getDadosParaSync();
                     SecurityGuard.auditLog("RESET_DB", "Banco SQLite local reiniciado.");
                     alert("Banco local restaurado com sucesso!");
                   }

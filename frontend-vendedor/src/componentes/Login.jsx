@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Lock, User, LogIn, ShieldCheck, AlertCircle, Eye, EyeOff } from "lucide-react";
-import { VendaRepository } from "../repositorios/VendaRepository";
+import { Route_db } from "../routes/Routes_db";
 import logo from '../assets/images/logo.png'; 
 
 export function Login({ onLoginSuccess }) {
@@ -26,7 +26,7 @@ export function Login({ onLoginSuccess }) {
     setCarregando(true);
 
     try {
-      const session = await VendaRepository.autenticar(loginLimpo, senha);
+      const session = await Route_db.autenticar(loginLimpo, senha);
       setSenha("");
       onLoginSuccess(session);
     } catch (err) {

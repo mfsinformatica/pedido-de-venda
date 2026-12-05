@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 const MODULOS = [
-  { id: 'clientes', titulo: 'Clientes', subtitulo: 'Cadastro e limites', icone: Users, cor: '#2563eb' },
+  { id: 'clientes', titulo: 'Clientes', subtitulo: 'Cadastro do cliente', icone: Users, cor: '#2563eb' },
   { id: 'pedidos', titulo: 'Pedidos', subtitulo: 'Nova venda offline', icone: ShoppingCart, cor: '#f26522', destaque: true },
   { id: 'produtos', titulo: 'Produtos', subtitulo: 'Catálogo e preços', icone: Package, cor: '#0284c7' },
   { id: 'representantes', titulo: 'Representantes', subtitulo: 'Equipe e comissões', icone: UserCheck, cor: '#0d9488' },
@@ -27,13 +27,13 @@ const MODULOS = [
   { id: 'informacoes', titulo: 'Informações', subtitulo: 'Versão e segurança', icone: Info, cor: '#64748b' },
 ];
 
-export function DashboardGrid({ session, onNavigate, onLogout, pendentesCount = 0 }) {
+export function FormPrincipal({ session, onNavigate, onLogout, pendenteSyncCount = 0 }) {
   const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const nomeUsuario =
     session?.user?.nome ||
     session?.user?.username ||
     session?.username ||
-    'Administrador MFS';
+    'Administrador';
   const codigoRca = session?.user?.codigo || session?.codigo || 'RCA';
 
   return (
@@ -75,7 +75,7 @@ export function DashboardGrid({ session, onNavigate, onLogout, pendentesCount = 
 
       {/* Conteúdo Principal */}
       <main className="max-container">
-        {pendentesCount > 0 && (
+        {pendenteSyncCount > 0 && (
           <div
             className="max-sync-banner"
             onClick={() => onNavigate('comunicacao')}
@@ -85,7 +85,7 @@ export function DashboardGrid({ session, onNavigate, onLogout, pendentesCount = 
             <div className="max-sync-banner-info">
               <AlertCircle size={18} />
               <span>
-                <strong>{pendentesCount}</strong> pedido(s) aguardando sincronização
+                <strong>{pendenteSyncCount}</strong> pedido(s) aguardando sincronização
               </span>
             </div>
             <span className="max-sync-banner-cta">Sincronizar →</span>
@@ -104,8 +104,8 @@ export function DashboardGrid({ session, onNavigate, onLogout, pendentesCount = 
                 onClick={() => onNavigate(mod.id)}
                 className={`max-module-tile ${mod.destaque ? 'is-featured' : ''}`}
               >
-                {isSync && pendentesCount > 0 && (
-                  <span className="max-tile-badge">{pendentesCount}</span>
+                {isSync && pendenteSyncCount > 0 && (
+                  <span className="max-tile-badge">{pendenteSyncCount}</span>
                 )}
 
                 <div
@@ -128,4 +128,4 @@ export function DashboardGrid({ session, onNavigate, onLogout, pendentesCount = 
   );
 }
 
-export default DashboardGrid;
+export default FormPrincipal;

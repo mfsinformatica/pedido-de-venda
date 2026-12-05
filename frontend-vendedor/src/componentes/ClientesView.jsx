@@ -1,18 +1,30 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Users,
+  Menu,
+  Filter,
+  Trash2,
+  MoreVertical,
   Search,
-  UserPlus,
-  History,
-  Edit3,
-  CheckCircle2,
-  Building2,
-  MapPin,
-  Phone,
+  ArrowRight,
+  Check,
+  Users,
+  Plus,
   X,
+  Edit3,
+  History,
+  CheckCircle2,
+  Home,
+  ShoppingCart,
+  Package,
+  Briefcase,
+  BarChart3,
+  RefreshCw,
+  MessageSquare,
+  Wrench,
+  Info,
+  LogOut,
 } from 'lucide-react';
-import { ModuleLayout, ModuleCard } from './ModuleLayout';
-import { VendaRepository } from '../repositorios/VendaRepository';
+import { Route_db } from '../routes/Routes_db';
 import { SecurityGuard } from '../security/SecurityGuard';
 
 const FORM_INICIAL = {
@@ -26,361 +38,1258 @@ const FORM_INICIAL = {
   telefone: '',
 };
 
-export function ClientesView({ clientes = [], onVoltar, onAtualizarDados }) {
+const MENU_ITEMS = [
+  { id: 'home', label: 'Início (Painel)', icon: Home },
+  { id: 'pedidos', label: 'Emissão de Pedidos', icon: ShoppingCart },
+  { id: 'clientes', label: 'Clientes', icon: Users },
+  { id: 'produtos', label: 'Catálogo de Produtos', icon: Package },
+  { id: 'representantes', label: 'Representantes', icon: Briefcase },
+  { id: 'consultas', label: 'Consultas Gerenciais', icon: BarChart3 },
+  { id: 'comunicacao', label: 'Comunicação & Sync', icon: RefreshCw },
+  { id: 'mensagens', label: 'Mensagens Internas', icon: MessageSquare },
+  { id: 'ferramentas', label: 'Ferramentas & Auditoria', icon: Wrench },
+  { id: 'informacoes', label: 'Informações do Sistema', icon: Info },
+];
+
+const normalizarTexto = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+export function ClientesView({
+  clientes = [],
+  onVoltar,
+  onNavigate,
+  onLogout,
+  onAtualizarDados,
+}) {
+  // Responsividade dinâmica (Mobile / Tablet / Desktop)
+  const [larguraTela, setLarguraTela] = useState(
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
+
+  useEffect(() => {
+    const handleResize = () => setLarguraTela(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const isMobile = larguraTela < 640;
+  const isDesktop = larguraTela >= 1024;
+
+  // Estados de navegação e UI
+  const [menuLateralAberto, setMenuLateralAberto] = useState(false);
+  const [modalFormAberto, setModalFormAberto] = useState(false);
+  const [cardMenuAbertoId, setCardMenuAbertoId] = useState(null);
+
+  // Estados de busca e filtros (Chips)
+  const [filtroTexto, setFiltroTexto] = useState('');
+  const [tipoFiltroChip, setTipoFiltroChip] = useState('TODOS'); // 'TODOS' | 'CIDADE'
+  const [ordenacaoAsc, setOrdenacaoAsc] = useState(true);
+
+  // Estados do formulário e feedback
   const [form, setForm] = useState(FORM_INICIAL);
-  const [filtro, setFiltro] = useState('');
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
 
-  // Estado do Histórico de Compras do Cliente selecionado
+  // Estado do Histórico de Compras
   const [clienteHistorico, setClienteHistorico] = useState(null);
   const [pedidosHistorico, setPedidosHistorico] = useState([]);
 
-  // Filtra clientes localmente por Razão Social, Nome Fantasia ou CNPJ
+  // Monta o endereço completo compatível com o form e com as colunas do SQLite
+  const formatarEndereco = (c) => {
+    if (c.endereco && c.endereco.trim()) {
+      const cidadeUf = [c.cidade, c.uf].filter(Boolean).join(' - ');
+      return cidadeUf ? `${c.endereco} • ${cidadeUf}` : c.endereco;
+    }
+    const partesRua = [c.logradouro, c.numero, c.bairro].filter(Boolean).join(', ');
+    const cidadeUf = [c.cidade, c.uf].filter(Boolean).join(' - ');
+    const completo = [partesRua, cidadeUf].filter(Boolean).join(' • ');
+    return completo || 'Endereço não informado';
+  };
+
+  // Filtra e ordena os clientes
   const clientesFiltrados = useMemo(() => {
-    const termo = filtro.toLowerCase().trim();
-    if (!termo) return clientes;
-    return clientes.filter(
-      (c) =>
-        c.razao_social.toLowerCase().includes(termo) ||
-        (c.nome_fantasia && c.nome_fantasia.toLowerCase().includes(termo)) ||
-        c.cnpj.includes(termo)
-    );
-  }, [clientes, filtro]);
+    const termo = normalizarTexto(filtroTexto);
+
+    const lista = (Array.isArray(clientes) ? clientes : []).filter((c) => {
+      if (!termo) return true;
+      const nome = normalizarTexto(c.razao_social);
+      const fantasia = normalizarTexto(c.nome_fantasia);
+      const doc = normalizarTexto(c.cnpj || c.cnpj_cpf);
+      const end = normalizarTexto(formatarEndereco(c));
+      const tel = normalizarTexto(c.telefone);
+      const idStr = String(c.id);
+
+      if (tipoFiltroChip === 'CIDADE') {
+        return end.includes(termo);
+      }
+      return (
+        nome.includes(termo) ||
+        fantasia.includes(termo) ||
+        doc.includes(termo) ||
+        end.includes(termo) ||
+        tel.includes(termo) ||
+        idStr === termo
+      );
+    });
+
+    return [...lista].sort((a, b) => {
+      return ordenacaoAsc ? a.id - b.id : b.id - a.id;
+    });
+  }, [clientes, filtroTexto, tipoFiltroChip, ordenacaoAsc]);
 
   const limparMensagens = () => {
     setErro('');
     setSucesso('');
   };
 
-  // Busca automática na Receita / BrasilAPI pelo CNPJ
+  const handleLimparFiltros = () => {
+    setFiltroTexto('');
+    setTipoFiltroChip('TODOS');
+    setOrdenacaoAsc(true);
+    setCardMenuAbertoId(null);
+  };
+
+  // Consulta CNPJ
   const handleBuscarCNPJ = async () => {
     limparMensagens();
     setBuscandoCnpj(true);
     try {
-      const dados = await VendaRepository.buscarDadosCNPJ(form.cnpj);
+      let dados = await Route_db.buscarClientePorCNPJ(form.cnpj);
+
+      const vazio =
+        !dados ||
+        (Array.isArray(dados) ? dados.length === 0 : Object.keys(dados).length === 0);
+
+      if (vazio) {
+        dados = await Route_db.consultarCnpjExterno(form.cnpj);
+      }
+
+      const aindaVazio =
+        !dados ||
+        (Array.isArray(dados) ? dados.length === 0 : Object.keys(dados).length === 0);
+
+      if (aindaVazio) {
+        throw new Error(
+          'Cliente não encontrado no banco de dados local e não foi possível consultar na Receita Federal.'
+        );
+      }
+
+      const cliente = Array.isArray(dados) ? dados[0] : dados;
+      const enderecoMontado =
+        cliente.endereco ||
+        [cliente.logradouro, cliente.numero, cliente.bairro].filter(Boolean).join(', ');
+
       setForm((prev) => ({
         ...prev,
-        ...dados,
+        ...cliente,
+        cnpj: cliente.cnpj || cliente.cnpj_cpf || prev.cnpj,
+        endereco: enderecoMontado,
       }));
       setSucesso('Dados cadastrais preenchidos via consulta CNPJ.');
     } catch (e) {
-      SecurityGuard.logSecurityEvent('CNPJ_LOOKUP_ERROR', e.message);
+      if (typeof SecurityGuard?.logSecurityEvent === 'function') {
+        SecurityGuard.logSecurityEvent('CNPJ_LOOKUP_ERROR', e.message);
+      } else {
+        console.error('CNPJ_LOOKUP_ERROR:', e);
+      }
       setErro(e.message || 'Não foi possível consultar o CNPJ.');
     } finally {
       setBuscandoCnpj(false);
     }
   };
 
-  // Salva ou atualiza o cliente no SQLite offline
-  const handleSalvar = (e) => {
+  // Salvar ou atualizar cliente
+  const handleSalvar = async (e) => {
     e.preventDefault();
     limparMensagens();
     try {
-      VendaRepository.salvarCliente(form);
+      await Route_db.salvarCliente(form);
       setSucesso(form.id ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!');
       setForm(FORM_INICIAL);
-      if (onAtualizarDados) onAtualizarDados();
-    } catch (e) {
-      SecurityGuard.logSecurityEvent('CLIENTE_SAVE_ERROR', e.message);
-      setErro(e.message || 'Erro ao salvar cliente.');
+      if (onAtualizarDados) {
+        await onAtualizarDados();
+      }
+      setTimeout(() => {
+        setModalFormAberto(false);
+        limparMensagens();
+      }, 700);
+    } catch (err) {
+      if (typeof SecurityGuard?.logSecurityEvent === 'function') {
+        SecurityGuard.logSecurityEvent('CLIENTE_SAVE_ERROR', err.message);
+      } else {
+        console.error('CLIENTE_SAVE_ERROR:', err);
+      }
+      setErro(err.message || 'Erro ao salvar cliente.');
     }
+  };
+
+  const handleAbrirNovo = () => {
+    limparMensagens();
+    setForm(FORM_INICIAL);
+    setCardMenuAbertoId(null);
+    setModalFormAberto(true);
   };
 
   const handleEditar = (cliente) => {
     limparMensagens();
+    setCardMenuAbertoId(null);
     setForm({
       id: cliente.id,
-      cnpj: cliente.cnpj,
-      razao_social: cliente.razao_social,
+      cnpj: cliente.cnpj || cliente.cnpj_cpf || '',
+      razao_social: cliente.razao_social || '',
       nome_fantasia: cliente.nome_fantasia || '',
-      uf: cliente.uf,
+      uf: cliente.uf || '',
       cidade: cliente.cidade || '',
-      endereco: cliente.endereco || '',
+      endereco:
+        cliente.endereco ||
+        [cliente.logradouro, cliente.numero, cliente.bairro].filter(Boolean).join(', '),
       telefone: cliente.telefone || '',
     });
+    setModalFormAberto(true);
   };
 
-  const handleAbrirHistorico = (cliente) => {
+  const handleAbrirHistorico = async (cliente) => {
     limparMensagens();
+    setCardMenuAbertoId(null);
     try {
-      const lista = VendaRepository.historicoComprasPorCliente(cliente.id);
+      const lista = await Route_db.historicoComprasPorCliente(cliente.id);
       setClienteHistorico(cliente);
-      setPedidosHistorico(lista);
+      setPedidosHistorico(Array.isArray(lista) ? lista : []);
     } catch (e) {
       setErro('Não foi possível carregar o histórico de compras.');
     }
   };
 
+  const handleSelectModulo = (id) => {
+    setMenuLateralAberto(false);
+    if (onNavigate) {
+      onNavigate(id);
+    } else if (id === 'home' && onVoltar) {
+      onVoltar();
+    }
+  };
+
   return (
-    <ModuleLayout
-      titulo="Clientes"
-      subtitulo={`${clientes.length} cadastrado(s) na base local`}
-      icone={Users}
-      onVoltar={onVoltar}
-      colunas={2}
-      acoesHeader={
-        form.id && (
-          <button
-            type="button"
-            onClick={() => {
-              setForm(FORM_INICIAL);
-              limparMensagens();
-            }}
-            className="bg-mfsLight hover:brightness-110 text-white text-xs font-bold px-2.5 py-1.5 rounded flex items-center gap-1"
-          >
-            <UserPlus className="w-4 h-4" /> Novo
-          </button>
-        )
-      }
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#f1f5f9',
+        fontFamily: 'Roboto, Inter, system-ui, -apple-system, sans-serif',
+        color: '#090101',
+        paddingBottom: '92px',
+        boxSizing: 'border-box',
+      }}
+      onClick={() => setCardMenuAbertoId(null)}
     >
-      {/* COLUNA 1: FORMULÁRIO DE CADASTRO / EDIÇÃO + CONSULTA CNPJ */}
-      <ModuleCard titulo={form.id ? `Editando Cliente #${form.id}` : 'Novo Cadastro de Cliente'}>
-        {erro && (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-3 py-2 rounded mb-3 text-xs font-medium">
-            {erro}
-          </div>
-        )}
-        {sucesso && (
-          <div className="bg-green-100 border border-green-400 text-green-800 px-3 py-2 rounded mb-3 text-xs font-medium flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{sucesso}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSalvar} className="space-y-2.5 text-sm">
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">CNPJ *</label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                placeholder="00.000.000/0001-00"
-                value={form.cnpj}
-                onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
-                className="border border-gray-300 p-2 rounded flex-1 focus:outline-mfsDark"
-                required
-              />
-              <button
-                type="button"
-                disabled={buscandoCnpj}
-                onClick={handleBuscarCNPJ}
-                className="bg-mfsDark hover:brightness-110 disabled:opacity-60 text-white px-3 rounded text-xs font-bold flex items-center gap-1 shrink-0"
-              >
-                <Search className="w-4 h-4" />
-                {buscandoCnpj ? 'Buscando...' : 'Consultar'}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Razão Social *</label>
-            <input
-              type="text"
-              placeholder="Nome empresarial completo"
-              value={form.razao_social}
-              onChange={(e) => setForm({ ...form, razao_social: e.target.value })}
-              className="border border-gray-300 p-2 rounded w-full focus:outline-mfsDark"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Nome Fantasia</label>
-            <input
-              type="text"
-              placeholder="Nome comercial"
-              value={form.nome_fantasia}
-              onChange={(e) => setForm({ ...form, nome_fantasia: e.target.value })}
-              className="border border-gray-300 p-2 rounded w-full focus:outline-mfsDark"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">UF *</label>
-              <input
-                type="text"
-                maxLength={2}
-                placeholder="SP"
-                value={form.uf}
-                onChange={(e) => setForm({ ...form, uf: e.target.value.toUpperCase() })}
-                className="border border-gray-300 p-2 rounded w-full uppercase focus:outline-mfsDark"
-                required
-              />
-            </div>
-            <div className="col-span-2">
-              <label className="block text-xs font-bold text-gray-700 mb-1">Cidade</label>
-              <input
-                type="text"
-                placeholder="Município"
-                value={form.cidade}
-                onChange={(e) => setForm({ ...form, cidade: e.target.value })}
-                className="border border-gray-300 p-2 rounded w-full focus:outline-mfsDark"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Endereço</label>
-            <input
-              type="text"
-              placeholder="Logradouro, número e bairro"
-              value={form.endereco}
-              onChange={(e) => setForm({ ...form, endereco: e.target.value })}
-              className="border border-gray-300 p-2 rounded w-full focus:outline-mfsDark"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Telefone</label>
-            <input
-              type="text"
-              placeholder="(00) 00000-0000"
-              value={form.telefone}
-              onChange={(e) => setForm({ ...form, telefone: e.target.value })}
-              className="border border-gray-300 p-2 rounded w-full focus:outline-mfsDark"
-            />
-          </div>
-
-          <div className="pt-2 flex gap-2">
+      {/* 1. CABEÇALHO SUPERIOR AZUL RESPONSIVO */}
+      <header
+        style={{
+          backgroundColor: '#0f2744',
+          borderBottom: '3px solid #f97316',
+          color: '#ffffff',
+          position: 'sticky',
+          top: 0,
+          zIndex: 30,
+          boxShadow: '0 2px 4px rgba(0,0,0,0.12)',
+          width: '100%',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '1120px',
+            margin: '0 auto',
+            height: isMobile ? '56px' : '62px',
+            padding: isMobile ? '0 12px' : '0 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          {/* Esquerda: Hambúrguer + Título */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '14px' : '18px', minWidth: 0 }}>
             <button
-              type="submit"
-              className="flex-1 bg-mfsLight hover:bg-mfsDark text-white font-bold py-2.5 rounded transition"
+              type="button"
+              onClick={() => setMenuLateralAberto(true)}
+              aria-label="Menu"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#ffffff',
+                padding: '6px',
+                borderRadius: '8px',
+                display: 'flex',
+                alignItems: 'center',
+                cursor: 'pointer',
+              }}
             >
-              {form.id ? 'ATUALIZAR CLIENTE' : 'SALVAR CLIENTE'}
+              <Menu size={22} />
             </button>
-            {form.id && (
+            <h1
+              style={{
+                margin: 0,
+                fontSize: isMobile ? '1.15rem' : '1.25rem',
+                fontWeight: 500,
+                letterSpacing: '0.01em',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              Clientes
+            </h1>
+          </div>
+
+          {/* Direita: Ícones de Ação (Filtro, Limpar, Mais opções) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '4px' : '8px' }}>
+            <button
+              type="button"
+              onClick={() => setOrdenacaoAsc((prev) => !prev)}
+              title={ordenacaoAsc ? 'Ordenar: Mais recentes primeiro' : 'Ordenar: Mais antigos primeiro'}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#ffffff',
+                padding: '8px',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              <Filter size={20} />
+              {!isMobile && <span style={{ fontSize: '0.82rem' }}>Ordenar</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLimparFiltros}
+              title="Limpar Busca e Filtros"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#ffffff',
+                padding: '8px',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              <Trash2 size={20} />
+              {!isMobile && <span style={{ fontSize: '0.82rem' }}>Limpar</span>}
+            </button>
+
+            {onVoltar && (
               <button
                 type="button"
-                onClick={() => setForm(FORM_INICIAL)}
-                className="bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold px-3 rounded"
+                onClick={onVoltar}
+                title="Voltar ao Painel"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#ffffff',
+                  padding: '8px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  cursor: 'pointer',
+                }}
               >
-                Cancelar
+                <MoreVertical size={20} />
               </button>
             )}
           </div>
-        </form>
-      </ModuleCard>
+        </div>
+      </header>
 
-      {/* COLUNA 2: CARTEIRA DE CLIENTES E HISTÓRICO DE COMPRAS */}
-      <ModuleCard titulo="Carteira de Clientes">
-        {/* Barra de Pesquisa */}
-        <div className="relative mb-3">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      {/* CONTAINER CENTRAL RESPONSIVO */}
+      <main
+        style={{
+          maxWidth: '1120px',
+          margin: '0 auto',
+          padding: isMobile ? '12px 14px' : '20px 24px',
+        }}
+      >
+        {/* 2. BARRA DE PESQUISA EM PÍLULA */}
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '28px',
+            border: '1px solid #d1d5db',
+            height: isMobile ? '46px' : '50px',
+            padding: '0 16px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+          }}
+        >
+          <Search size={19} color="#4b5563" style={{ flexShrink: 0 }} />
           <input
             type="text"
-            placeholder="Filtrar por nome, fantasia ou CNPJ..."
-            value={filtro}
-            onChange={(e) => setFiltro(e.target.value)}
-            className="w-full border border-gray-300 rounded pl-9 pr-3 py-1.5 text-sm focus:outline-mfsDark"
+            placeholder="Cliente (Nome, ID, Endereço ou Telefone)"
+            value={filtroTexto}
+            onChange={(e) => setFiltroTexto(e.target.value)}
+            style={{
+              border: 'none',
+              outline: 'none',
+              flex: 1,
+              fontSize: '0.95rem',
+              color: '#111827',
+              backgroundColor: 'transparent',
+              minWidth: 0,
+            }}
           />
-        </div>
-
-        {/* Lista de Clientes */}
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-          {clientesFiltrados.length === 0 ? (
-            <p className="text-xs text-gray-500 text-center py-6">
-              Nenhum cliente encontrado.
-            </p>
+          {filtroTexto ? (
+            <button
+              type="button"
+              onClick={() => setFiltroTexto('')}
+              aria-label="Limpar busca"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#6b7280',
+                display: 'flex',
+                cursor: 'pointer',
+                padding: '4px',
+              }}
+            >
+              <X size={18} />
+            </button>
           ) : (
-            clientesFiltrados.map((c) => (
-              <div
-                key={c.id}
-                className="border border-gray-200 hover:border-mfsDark rounded p-2.5 transition bg-gray-50/60"
-              >
-                <div className="flex justify-between items-start gap-2">
-                  <div className="min-w-0">
-                    <p className="font-bold text-gray-800 text-sm truncate flex items-center gap-1">
-                      <Building2 className="w-3.5 h-3.5 text-mfsDark shrink-0" />
-                      {c.razao_social}
-                    </p>
-                    {c.nome_fantasia && (
-                      <p className="text-xs text-gray-600 truncate">{c.nome_fantasia}</p>
-                    )}
-                    <p className="text-xs text-gray-500 mt-0.5">CNPJ: {c.cnpj}</p>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleEditar(c)}
-                      title="Editar Cadastro"
-                      className="p-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAbrirHistorico(c)}
-                      title="Ver Histórico de Compras"
-                      className="px-2 py-1.5 bg-mfsDark hover:brightness-110 text-white text-xs font-bold rounded flex items-center gap-1"
-                    >
-                      <History className="w-3.5 h-3.5" /> Histórico
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-1.5 pt-1.5 border-t border-gray-200/80 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3 h-3" /> {c.cidade || 'N/I'} - {c.uf}
-                  </span>
-                  {c.telefone && (
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-3 h-3" /> {c.telefone}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))
+            <ArrowRight size={19} color="#4b5563" style={{ flexShrink: 0 }} />
           )}
         </div>
 
-        {/* Painel de Histórico de Compras do Cliente Selecionado */}
-        {clienteHistorico && (
-          <div className="mt-4 pt-3 border-t-2 border-mfsDark">
-            <div className="flex justify-between items-center mb-2">
-              <h4 className="text-xs font-bold text-mfsDark uppercase truncate">
-                Histórico: {clienteHistorico.razao_social}
-              </h4>
+        {/* 3. CHIPS DE FILTRO HORIZONTAIS */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            overflowX: 'auto',
+            padding: '12px 0 8px 0',
+            scrollbarWidth: 'none',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setTipoFiltroChip('TODOS')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: tipoFiltroChip === 'TODOS' ? '#dce6f7' : '#e5e7eb',
+              color: '#1e293b',
+              fontSize: '0.82rem',
+              fontWeight: 500,
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+            }}
+          >
+            {tipoFiltroChip === 'TODOS' && <Check size={15} strokeWidth={2.5} />}
+            <span>Filtro: Todos os Clientes</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setTipoFiltroChip((prev) => (prev === 'CIDADE' ? 'TODOS' : 'CIDADE'))
+            }
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: tipoFiltroChip === 'CIDADE' ? '#dce6f7' : '#e5e7eb',
+              color: '#1e293b',
+              fontSize: '0.82rem',
+              fontWeight: 500,
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+            }}
+          >
+            {tipoFiltroChip === 'CIDADE' && <Check size={15} strokeWidth={2.5} />}
+            <span>Endereço / Cidade</span>
+          </button>
+        </div>
+
+        {/* 4. CONTADOR DE REGISTROS */}
+        <div
+          style={{
+            fontSize: '0.84rem',
+            color: '#4b5563',
+            margin: '4px 2px 12px 2px',
+            fontWeight: 400,
+          }}
+        >
+          {clientesFiltrados.length}{' '}
+          {clientesFiltrados.length === 1 ? 'registro' : 'registros'}
+        </div>
+
+        {/* 5. LISTA / GRID RESPONSIVO DE CARDS DE CLIENTES */}
+        {clientesFiltrados.length === 0 ? (
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              padding: '36px 16px',
+              textAlign: 'center',
+              color: '#6b7280',
+              fontSize: '0.92rem',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+            }}
+          >
+            Nenhum cliente encontrado. Toque no botão <strong>+</strong> para cadastrar.
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isMobile
+                ? '1fr'
+                : 'repeat(auto-fill, minmax(330px, 1fr))',
+              gap: isMobile ? '10px' : '14px',
+            }}
+          >
+            {clientesFiltrados.map((c) => {
+              const nomeExibicao = c.nome_fantasia || c.razao_social || 'Sem nome';
+              const enderecoExibicao = formatarEndereco(c);
+              const telefoneExibicao = c.telefone || 'Telefone não informado';
+
+              return (
+                <div
+                  key={c.id}
+                  onClick={() => handleEditar(c)}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    borderRadius: '16px',
+                    padding: '14px 12px 14px 14px',
+                    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    position: 'relative',
+                    cursor: 'pointer',
+                    transition: 'transform 0.12s ease, box-shadow 0.12s ease',
+                  }}
+                >
+                  {/* Ícone Circular Azul à Esquerda */}
+                  <div
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '50%',
+                      backgroundColor: '#0b57d0',
+                      color: '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: '2px',
+                    }}
+                  >
+                    <Users size={18} />
+                  </div>
+
+                  {/* Bloco Central */}
+                  <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                    <div
+                      style={{
+                        fontSize: '0.98rem',
+                        fontWeight: 700,
+                        color: '#111827',
+                        lineHeight: 1.3,
+                        marginBottom: '2px',
+                      }}
+                    >
+                      Cliente {c.id}
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: '0.88rem',
+                        color: '#374151',
+                        lineHeight: 1.35,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {nomeExibicao}
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: '0.85rem',
+                        color: '#4b5563',
+                        lineHeight: 1.35,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {enderecoExibicao}
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: '0.85rem',
+                        color: '#374151',
+                        lineHeight: 1.35,
+                        marginTop: '1px',
+                      }}
+                    >
+                      {telefoneExibicao}
+                    </div>
+                  </div>
+
+                  {/* Menu Três Pontos à Direita */}
+                  <div
+                    style={{ position: 'relative', flexShrink: 0 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCardMenuAbertoId((prev) => (prev === c.id ? null : c.id))
+                      }
+                      aria-label="Opções do cliente"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#4b5563',
+                        padding: '6px',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <MoreVertical size={19} />
+                    </button>
+
+                    {cardMenuAbertoId === c.id && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          right: 0,
+                          top: '32px',
+                          backgroundColor: '#ffffff',
+                          borderRadius: '10px',
+                          boxShadow: '0 4px 16px rgba(0,0,0,0.16)',
+                          border: '1px solid #e5e7eb',
+                          zIndex: 20,
+                          minWidth: '170px',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleEditar(c)}
+                          style={{
+                            width: '100%',
+                            padding: '10px 14px',
+                            border: 'none',
+                            background: 'transparent',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '0.85rem',
+                            color: '#1f2937',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Edit3 size={15} color="#0b57d0" />
+                          <span>Editar Cliente</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAbrirHistorico(c)}
+                          style={{
+                            width: '100%',
+                            padding: '10px 14px',
+                            border: 'none',
+                            borderTop: '1px solid #f3f4f6',
+                            background: 'transparent',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '0.85rem',
+                            color: '#1f2937',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <History size={15} color="#0b57d0" />
+                          <span>Histórico Compras</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* 6. BOTÃO FLUTUANTE (FAB +) RESPONSIVO */}
+      <button
+        type="button"
+        onClick={handleAbrirNovo}
+        title="Novo Cliente"
+        aria-label="Novo Cliente"
+        style={{
+          position: 'fixed',
+          right: isDesktop ? '32px' : '20px',
+          bottom: isDesktop ? '32px' : '22px',
+          height: '56px',
+          padding: isMobile ? '0' : '0 20px',
+          width: isMobile ? '56px' : 'auto',
+          borderRadius: '16px',
+          backgroundColor: '#dce6f7',
+          color: '#0b57d0',
+          border: 'none',
+          boxShadow: '0 4px 12px rgba(11, 87, 208, 0.25)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          fontWeight: 600,
+          fontSize: '0.92rem',
+          cursor: 'pointer',
+          zIndex: 25,
+        }}
+      >
+        <Plus size={25} strokeWidth={2.2} />
+        {!isMobile && <span>Novo Cliente</span>}
+      </button>
+
+      {/* MODAL DE CADASTRO / EDIÇÃO DE CLIENTE */}
+      {modalFormAberto && (
+        <div
+          onClick={() => setModalFormAberto(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            zIndex: 50,
+            display: 'flex',
+            alignItems: isMobile ? 'flex-end' : 'center',
+            justifyContent: 'center',
+            padding: isMobile ? '0' : '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: isMobile ? '20px 20px 0 0' : '16px',
+              width: '100%',
+              maxWidth: '520px',
+              maxHeight: '92vh',
+              overflowY: 'auto',
+              padding: isMobile ? '20px 16px 24px 16px' : '22px',
+              boxShadow: '0 10px 25px rgba(0,0,0,0.2)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '14px',
+                paddingBottom: '10px',
+                borderBottom: '1px solid #e5e7eb',
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0b57d0' }}>
+                {form.id ? `Editando Cliente ${form.id}` : 'Novo Cliente'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalFormAberto(false)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#6b7280',
+                  cursor: 'pointer',
+                  padding: '4px',
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {erro && (
+              <div
+                style={{
+                  backgroundColor: '#fee2e2',
+                  border: '1px solid #f87171',
+                  color: '#b91c1c',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  marginBottom: '12px',
+                  fontSize: '0.8rem',
+                  fontWeight: 500,
+                }}
+              >
+                {erro}
+              </div>
+            )}
+            {sucesso && (
+              <div
+                style={{
+                  backgroundColor: '#dcfce7',
+                  border: '1px solid #4ade80',
+                  color: '#166534',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  marginBottom: '12px',
+                  fontSize: '0.8rem',
+                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <CheckCircle2 size={16} />
+                <span>{sucesso}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSalvar}
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.88rem' }}
+            >
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                  CNPJ *
+                </label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="00.000.000/0001-00"
+                    value={form.cnpj}
+                    onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
+                    style={{
+                      border: '1px solid #d1d5db',
+                      padding: '9px 10px',
+                      borderRadius: '8px',
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: '0.9rem',
+                    }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    disabled={buscandoCnpj}
+                    onClick={handleBuscarCNPJ}
+                    style={{
+                      backgroundColor: '#0b57d0',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '0 12px',
+                      borderRadius: '8px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      flexShrink: 0,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Search size={15} />
+                    <span>{buscandoCnpj ? 'Buscando...' : 'Consultar'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                  Razão Social *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Nome empresarial completo"
+                  value={form.razao_social}
+                  onChange={(e) => setForm({ ...form, razao_social: e.target.value })}
+                  style={{
+                    border: '1px solid #d1d5db',
+                    padding: '9px 10px',
+                    borderRadius: '8px',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    fontSize: '0.9rem',
+                  }}
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                  Nome Fantasia
+                </label>
+                <input
+                  type="text"
+                  placeholder="Nome comercial"
+                  value={form.nome_fantasia}
+                  onChange={(e) => setForm({ ...form, nome_fantasia: e.target.value })}
+                  style={{
+                    border: '1px solid #d1d5db',
+                    padding: '9px 10px',
+                    borderRadius: '8px',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    fontSize: '0.9rem',
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '8px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                    UF *
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    placeholder="PA"
+                    value={form.uf}
+                    onChange={(e) => setForm({ ...form, uf: e.target.value.toUpperCase() })}
+                    style={{
+                      border: '1px solid #d1d5db',
+                      padding: '9px 10px',
+                      borderRadius: '8px',
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      textTransform: 'uppercase',
+                      fontSize: '0.9rem',
+                    }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                    Cidade
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Município"
+                    value={form.cidade}
+                    onChange={(e) => setForm({ ...form, cidade: e.target.value })}
+                    style={{
+                      border: '1px solid #d1d5db',
+                      padding: '9px 10px',
+                      borderRadius: '8px',
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      fontSize: '0.9rem',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                  Endereço
+                </label>
+                <input
+                  type="text"
+                  placeholder="Logradouro, número e bairro"
+                  value={form.endereco}
+                  onChange={(e) => setForm({ ...form, endereco: e.target.value })}
+                  style={{
+                    border: '1px solid #d1d5db',
+                    padding: '9px 10px',
+                    borderRadius: '8px',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    fontSize: '0.9rem',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
+                  Telefone
+                </label>
+                <input
+                  type="text"
+                  placeholder="(00) 00000-0000"
+                  value={form.telefone}
+                  onChange={(e) => setForm({ ...form, telefone: e.target.value })}
+                  style={{
+                    border: '1px solid #d1d5db',
+                    padding: '9px 10px',
+                    borderRadius: '8px',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    fontSize: '0.9rem',
+                  }}
+                />
+              </div>
+
+              <div style={{ paddingTop: '8px', display: 'flex', gap: '8px' }}>
+                <button
+                  type="submit"
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#0b57d0',
+                    color: '#ffffff',
+                    border: 'none',
+                    fontWeight: 700,
+                    padding: '11px',
+                    borderRadius: '10px',
+                    cursor: 'pointer',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  {form.id ? 'ATUALIZAR CLIENTE' : 'SALVAR CLIENTE'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalFormAberto(false)}
+                  style={{
+                    backgroundColor: '#e5e7eb',
+                    color: '#374151',
+                    border: 'none',
+                    fontWeight: 600,
+                    padding: '0 16px',
+                    borderRadius: '10px',
+                    cursor: 'pointer',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE HISTÓRICO DE COMPRAS */}
+      {clienteHistorico && (
+        <div
+          onClick={() => setClienteHistorico(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            zIndex: 50,
+            display: 'flex',
+            alignItems: isMobile ? 'flex-end' : 'center',
+            justifyContent: 'center',
+            padding: isMobile ? '0' : '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: isMobile ? '20px 20px 0 0' : '16px',
+              width: '100%',
+              maxWidth: '480px',
+              maxHeight: '82vh',
+              overflowY: 'auto',
+              padding: '20px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '12px',
+                paddingBottom: '8px',
+                borderBottom: '1px solid #e5e7eb',
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#1f2937' }}>
+                Histórico • Cliente {clienteHistorico.id} ({clienteHistorico.razao_social})
+              </h3>
               <button
                 type="button"
                 onClick={() => setClienteHistorico(null)}
-                className="text-gray-400 hover:text-gray-700"
+                style={{ background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer' }}
               >
-                <X className="w-4 h-4" />
+                <X size={20} />
               </button>
             </div>
 
             {pedidosHistorico.length === 0 ? (
-              <p className="text-xs text-gray-500 bg-gray-100 p-2.5 rounded">
+              <p
+                style={{
+                  fontSize: '0.82rem',
+                  color: '#6b7280',
+                  backgroundColor: '#f3f4f6',
+                  padding: '14px',
+                  borderRadius: '10px',
+                  textAlign: 'center',
+                }}
+              >
                 Este cliente ainda não possui pedidos registrados.
               </p>
             ) : (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {pedidosHistorico.map((ped) => (
                   <div
                     key={ped.id}
-                    className="bg-mfsBg/70 p-2 rounded text-xs flex items-center justify-between"
+                    style={{
+                      backgroundColor: '#f9fafb',
+                      border: '1px solid #e5e7eb',
+                      padding: '12px',
+                      borderRadius: '12px',
+                      fontSize: '0.82rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
                   >
                     <div>
-                      <p className="font-semibold text-gray-800">
+                      <p style={{ margin: 0, fontWeight: 700, color: '#1f2937' }}>
                         Pedido #{ped.id} • {new Date(ped.data_emissao).toLocaleDateString('pt-BR')}
                       </p>
-                      <p className="text-[11px] text-gray-600">
+                      <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: '#4b5563' }}>
                         {ped.qtd_itens} item(ns) • Status: <strong>{ped.status}</strong>
                       </p>
                     </div>
-                    <span className="font-bold text-mfsDark text-sm">
-                      R$ {Number(ped.total_geral).toFixed(2)}
+                    <span style={{ fontWeight: 700, color: '#0b57d0', fontSize: '0.92rem' }}>
+                      R$ {Number(ped.valor_total || ped.total_geral || 0).toFixed(2)}
                     </span>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        )}
-      </ModuleCard>
-    </ModuleLayout>
+        </div>
+      )}
+
+      {/* GAVETA LATERAL DO MENU HAMBÚRGUER */}
+      {menuLateralAberto && (
+        <div
+          onClick={() => setMenuLateralAberto(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            zIndex: 50,
+            display: 'flex',
+          }}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '275px',
+              maxWidth: '82vw',
+              height: '100%',
+              backgroundColor: '#0b57d0',
+              color: '#ffffff',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <div
+              style={{
+                padding: '16px',
+                borderBottom: '1px solid rgba(255,255,255,0.18)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontWeight: 700, fontSize: '1rem' }}>Força de Vendas</span>
+              <button
+                type="button"
+                onClick={() => setMenuLateralAberto(false)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <nav style={{ flex: 1, overflowY: 'auto', padding: '8px' }}>
+              {MENU_ITEMS.map((item) => {
+                const ItemIcon = item.icon;
+                const ativo = item.id === 'clientes';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectModulo(item.id)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      padding: '10px 12px',
+                      marginBottom: '4px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: ativo ? 'rgba(255,255,255,0.2)' : 'transparent',
+                      color: '#ffffff',
+                      fontWeight: ativo ? 700 : 400,
+                      fontSize: '0.88rem',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ItemIcon size={18} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {onLogout && (
+              <div style={{ padding: '12px', borderTop: '1px solid rgba(255,255,255,0.18)' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuLateralAberto(false);
+                    onLogout();
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    background: 'transparent',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <LogOut size={16} />
+                  <span>Sair do Sistema</span>
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
   );
 }

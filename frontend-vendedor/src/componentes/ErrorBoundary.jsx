@@ -1,5 +1,5 @@
 import React from 'react';
-import { sqliteService } from '../database/sqliteService';
+import { Route_db } from '../routes/Routes_db';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -12,7 +12,7 @@ export class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error) {
-    sqliteService.logAudit('CRITICAL', error?.message || 'Erro de renderização desconhecido');
+    Route_db.logAudit('CRITICAL', error?.message || 'Erro de renderização desconhecido');
   }
 
   render() {

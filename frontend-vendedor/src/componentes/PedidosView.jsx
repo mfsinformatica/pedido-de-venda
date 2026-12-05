@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { ModuleLayout, ModuleCard } from './ModuleLayout';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
-import { VendaRepository } from '../repositorios/VendaRepository';
+import { Route_db } from '../routes/Routes_db';
 import { ItemPedido } from '../modelos/Entidades';
 import { SecurityGuard } from '../security/SecurityGuard';
 
@@ -101,7 +101,7 @@ export function PedidosView({
   const handleScanEAN = (ean) => {
     setScannerAberto(false);
     limparMensagens();
-    const produto = VendaRepository.buscarProdutoPorCodigoBarras(ean);
+    const produto = Route_db.buscarProdutoPorCodigoBarras(ean);
     if (!produto) {
       setErro(`Produto com código de barras "${ean}" não encontrado.`);
       return;
@@ -116,7 +116,7 @@ export function PedidosView({
   const handleFinalizarPedido = () => {
     limparMensagens();
     try {
-      const pedidoId = VendaRepository.finalizarPedido({
+      const pedidoId = Route_db.finalizarPedido({
         cliente_id: clienteId,
         representante_id: representanteId || representantes[0]?.id || 1,
         itens: carrinho,
