@@ -33,6 +33,73 @@ export class Route_db {
     return rows.map((r) => new Clientes(r));
   }
 
+  static async listarClientesPaginado({
+    limit = 20,
+    offset = 0,
+    termo = '',
+    tipoFiltro = 'TODOS',
+    ordenacaoAsc = true,
+  } = {}) {
+
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 20));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const cleanTermo = SecurityGuard.sanitizeInput(String(termo || '').trim());
+
+    const whereClauses = [];
+    const params = [];
+
+    if (cleanTermo) {
+      const likeTerm = `%${cleanTermo}%`;
+      if (tipoFiltro === 'CIDADE') {
+        whereClauses.push(
+          '(cidade LIKE ? OR uf LIKE ? OR logradouro LIKE ? OR bairro LIKE ?)'
+        );
+        params.push(likeTerm, likeTerm, likeTerm, likeTerm);
+      } else {
+        whereClauses.push(
+          '(CAST(id AS TEXT) = ? OR razao_social LIKE ? OR nome_fantasia LIKE ? OR cnpj_cpf LIKE ? OR cidade LIKE ? OR uf LIKE ? OR logradouro LIKE ? OR bairro LIKE ? OR telefone LIKE ?)'
+        );
+        params.push(
+          cleanTermo,
+          likeTerm,
+          likeTerm,
+          likeTerm,
+          likeTerm,
+          likeTerm,
+          likeTerm,
+          likeTerm,
+          likeTerm
+        );
+      }
+    }
+
+    const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const orderDirection = ordenacaoAsc ? 'ASC' : 'DESC';
+
+    const countRes = await sqliteService.queryPrepared(
+      `SELECT COUNT(*) AS total FROM clientes ${whereSql}`,
+      params
+    );
+    const total = Array.isArray(countRes) && countRes.length > 0 ? Number(countRes[0].total || 0) : 0;
+
+    console.log('limite de registros' + safeLimit);
+
+    const rowsRes = await sqliteService.queryPrepared(
+      `SELECT * FROM clientes ${whereSql} ORDER BY id ${orderDirection} LIMIT ? OFFSET ?`,
+      [...params, safeLimit, safeOffset]
+    );
+    const rows = Array.isArray(rowsRes) ? rowsRes : [];
+
+
+    console.log('listarClientesPaginado', { limit, offset, termo, tipoFiltro, ordenacaoAsc });
+
+
+    return {
+      dados: rows.map((r) => new Clientes(r)),
+      total,
+    };
+  }
+
   static async salvarCliente(clienteObj) {
     const dadosNormalizados = {
       ...clienteObj,
@@ -45,29 +112,53 @@ export class Route_db {
       cliente.validar();
     }
 
-    await sqliteService.runPrepared(
-      `INSERT INTO clientes (cnpj_cpf, razao_social, nome_fantasia, cep, logradouro, numero, bairro, cidade, uf, telefone, email, limite_credito, sincronizado)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-      [
-        cliente.cnpj_cpf,
-        cliente.razao_social || '',
-        cliente.nome_fantasia || '',
-        cliente.cep || '',
-        cliente.logradouro || '',
-        cliente.numero || '',
-        cliente.bairro || '',
-        cliente.cidade || '',
-        cliente.uf || '',
-        cliente.telefone || '',
-        cliente.email || '',
-        cliente.limite_credito || 0,
-      ]
-    );
+    if (clienteObj.id) {
+      await sqliteService.runPrepared(
+        `UPDATE clientes
+         SET cnpj_cpf = ?, razao_social = ?, nome_fantasia = ?, cep = ?, logradouro = ?, numero = ?, bairro = ?, cidade = ?, uf = ?, telefone = ?, email = ?, limite_credito = ?, sincronizado = 0
+         WHERE id = ?`,
+        [
+          cliente.cnpj_cpf,
+          cliente.razao_social || '',
+          cliente.nome_fantasia || '',
+          cliente.cep || '',
+          cliente.logradouro || '',
+          cliente.numero || '',
+          cliente.bairro || '',
+          cliente.cidade || '',
+          cliente.uf || '',
+          cliente.telefone || '',
+          cliente.email || '',
+          cliente.limite_credito || 0,
+          clienteObj.id,
+        ]
+      );
+      sqliteService.logAudit('INFO', `Cliente atualizado: ${cliente.razao_social}`);
+    } else {
+      await sqliteService.runPrepared(
+        `INSERT INTO clientes (cnpj_cpf, razao_social, nome_fantasia, cep, logradouro, numero, bairro, cidade, uf, telefone, email, limite_credito, sincronizado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        [
+          cliente.cnpj_cpf,
+          cliente.razao_social || '',
+          cliente.nome_fantasia || '',
+          cliente.cep || '',
+          cliente.logradouro || '',
+          cliente.numero || '',
+          cliente.bairro || '',
+          cliente.cidade || '',
+          cliente.uf || '',
+          cliente.telefone || '',
+          cliente.email || '',
+          cliente.limite_credito || 0,
+        ]
+      );
+      sqliteService.logAudit('INFO', `Cliente cadastrado: ${cliente.razao_social}`);
+    }
 
     if (typeof sqliteService.persist === 'function') {
       sqliteService.persist();
     }
-    sqliteService.logAudit('INFO', `Cliente cadastrado: ${cliente.razao_social}`);
   }
 
   static async consultarCnpjExterno(cnpj) {
@@ -95,25 +186,191 @@ export class Route_db {
     });
   }
 
-  static async listarProdutos() {
-    const res = await sqliteService.queryPrepared('SELECT * FROM produtos ORDER BY nome ASC');
-    const rows = Array.isArray(res) ? res : [];
-    return rows.map((r) => new Produtos(r));
-  }
-
-  static async buscarProdutoPorCodigoBarras(codigo) {
-    const clean = SecurityGuard.sanitizeInput(codigo);
-    const res = await sqliteService.queryPrepared('SELECT * FROM produtos WHERE codigo_barras = ?', [clean]);
-    const rows = Array.isArray(res) ? res : [];
-    return rows.length ? new Produtos(rows[0]) : null;
-  }
-
   static async buscarClientePorCNPJ(cnpj) {
     const clean = SecurityGuard.sanitizeInput((cnpj || '').replace(/\D/g, ''));
     const res = await sqliteService.queryPrepared('SELECT * FROM clientes WHERE cnpj_cpf = ?', [clean]);
     const rows = Array.isArray(res) ? res : [];
     return rows.map((r) => new Clientes(r));
   }
+
+  static async listarProdutos() {
+    const res = await sqliteService.queryPrepared('SELECT * FROM produtos ORDER BY nome ASC');
+    const rows = Array.isArray(res) ? res : [];
+    return rows.map((r) => new Produtos(r));
+  }
+
+  static async listarProdutosPaginado({
+    limit = 20,
+    offset = 0,
+    termo = '',
+    categoriaId = 'TODAS',
+    ordenacaoAsc = true,
+  } = {}) {
+    const termoLimpo = SecurityGuard.sanitizeInput(String(termo || '').trim());
+    const params = [];
+    const whereClauses = [];
+
+    if (termoLimpo) {
+      const likeTerm = `%${termoLimpo}%`;
+      whereClauses.push(
+        '(p.nome LIKE ? OR p.codigo_barras LIKE ? OR c.nome LIKE ? OR CAST(p.id AS TEXT) = ?)'
+      );
+      params.push(likeTerm, likeTerm, likeTerm, termoLimpo);
+    }
+
+    if (categoriaId && categoriaId !== 'TODAS') {
+      whereClauses.push('p.categoria_id = ?');
+      params.push(Number(categoriaId));
+    }
+
+    const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const orderSql = ordenacaoAsc ? 'ASC' : 'DESC';
+
+    const countRes = await sqliteService.queryPrepared(
+      `SELECT COUNT(*) as total
+       FROM produtos p
+       LEFT JOIN categoria c ON c.id = p.categoria_id
+       ${whereSql}`,
+      params
+    );
+    const total =
+      Array.isArray(countRes) && countRes.length ? Number(countRes[0].total || 0) : 0;
+
+    const rows = await sqliteService.queryPrepared(
+      `SELECT
+         p.*,
+         COALESCE(c.nome, 'Sem categoria') AS nome_categoria
+       FROM produtos p
+       LEFT JOIN categoria c ON c.id = p.categoria_id
+       ${whereSql}
+       ORDER BY p.id ${orderSql}
+       LIMIT ? OFFSET ?`,
+      [...params, Number(limit), Number(offset)]
+    );
+
+    const items = (Array.isArray(rows) ? rows : []).map((row) => {
+      let imagens = [];
+      if (Array.isArray(row.imagens)) {
+        imagens = row.imagens;
+      } else if (typeof row.imagens === 'string' && row.imagens.trim()) {
+        try {
+          const parsed = JSON.parse(row.imagens);
+          imagens = Array.isArray(parsed) ? parsed : row.imagens.split(',');
+        } catch {
+          imagens = row.imagens.split(',');
+        }
+      } else if (row.imagem_url) {
+        imagens = [row.imagem_url];
+      }
+
+      return {
+        ...row,
+        imagens: imagens.map((u) => String(u).trim()).filter(Boolean),
+      };
+    });
+
+    return { items, total };
+  }
+
+  /**
+   * Busca exata de produto pelo código de barras
+   */
+
+  async buscarProdutoPorEAN(ean) {
+    const codigo = SecurityGuard.sanitizeInput(String(ean || '').trim());
+    if (!codigo) return null;
+
+    const rows = await sqliteService.queryPrepared(
+      `SELECT
+         p.*,
+         COALESCE(c.nome, 'Sem categoria') AS nome_categoria
+       FROM produtos p
+       LEFT JOIN categoria c ON c.id = p.categoria_id
+       WHERE p.codigo_barras = ?
+       LIMIT 1`,
+      [codigo]
+    );
+
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+
+    const row = rows[0];
+    let imagens = [];
+    if (typeof row.imagens === 'string' && row.imagens.trim()) {
+      try {
+        const parsed = JSON.parse(row.imagens);
+        imagens = Array.isArray(parsed) ? parsed : row.imagens.split(',');
+      } catch {
+        imagens = row.imagens.split(',');
+      }
+    } else if (row.imagem_url) {
+      imagens = [row.imagem_url];
+    }
+
+    return {
+      ...row,
+      imagens: imagens.map((u) => String(u).trim()).filter(Boolean),
+    };
+  }
+
+  /**
+   * Lista todas as categorias para o filtro e seleção no cadastro
+   */
+  
+  static async listarCategorias() {
+    const rows = await sqliteService.queryPrepared(
+      `SELECT id, nome FROM categoria ORDER BY nome ASC`,
+      []
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  /**
+   * Insere um novo produto
+   */
+  async inserirProduto(dados) {
+    const imagensJson = JSON.stringify(Array.isArray(dados.imagens) ? dados.imagens : []);
+    await sqliteService.queryPrepared(
+      `INSERT INTO produtos (nome, codigo_barras, categoria_id, preco, estoque_atual, imagens)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        SecurityGuard.sanitizeInput(dados.nome),
+        SecurityGuard.sanitizeInput(dados.codigo_barras || ''),
+        dados.categoria_id ? Number(dados.categoria_id) : null,
+        Number(dados.preco || 0),
+        Number(dados.estoque_atual || 0),
+        imagensJson,
+      ]
+    );
+  }
+
+  /**
+   * Atualiza um produto existente
+   */
+  async atualizarProduto(id, dados) {
+    const imagensJson = JSON.stringify(Array.isArray(dados.imagens) ? dados.imagens : []);
+    await sqliteService.queryPrepared(
+      `UPDATE produtos
+       SET nome = ?, codigo_barras = ?, categoria_id = ?, preco = ?, estoque_atual = ?, imagens = ?
+       WHERE id = ?`,
+      [
+        SecurityGuard.sanitizeInput(dados.nome),
+        SecurityGuard.sanitizeInput(dados.codigo_barras || ''),
+        dados.categoria_id ? Number(dados.categoria_id) : null,
+        Number(dados.preco || 0),
+        Number(dados.estoque_atual || 0),
+        imagensJson,
+        Number(id),
+      ]
+    );
+  }
+
+  /**
+   * Exclui um produto pelo ID
+   */
+  async excluirProduto(id) {
+    await sqliteService.queryPrepared(`DELETE FROM produtos WHERE id = ?`, [Number(id)]);
+  }
+
 
   static async listarRepresentantes() {
     const res = await sqliteService.queryPrepared('SELECT * FROM representantes ORDER BY nome ASC');

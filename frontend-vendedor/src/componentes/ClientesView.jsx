@@ -1,8 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Menu,
   Filter,
-  Trash2,
+  FunnelX,
   MoreVertical,
   Search,
   ArrowRight,
@@ -23,9 +23,12 @@ import {
   Wrench,
   Info,
   LogOut,
+  Loader2,
 } from 'lucide-react';
 import { Route_db } from '../routes/Routes_db';
 import { SecurityGuard } from '../security/SecurityGuard';
+
+const PAGE_SIZE = 20;
 
 const FORM_INICIAL = {
   id: null,
@@ -51,15 +54,7 @@ const MENU_ITEMS = [
   { id: 'informacoes', label: 'Informações do Sistema', icon: Info },
 ];
 
-const normalizarTexto = (str) =>
-  String(str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-
 export function ClientesView({
-  clientes = [],
   onVoltar,
   onNavigate,
   onLogout,
@@ -84,8 +79,16 @@ export function ClientesView({
   const [modalFormAberto, setModalFormAberto] = useState(false);
   const [cardMenuAbertoId, setCardMenuAbertoId] = useState(null);
 
+  // Estados de paginação e infinite scroll no SQLite
+  const [clientesLista, setClientesLista] = useState([]);
+  const [totalRegistros, setTotalRegistros] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [temMais, setTemMais] = useState(true);
+  const [carregando, setCarregando] = useState(false);
+
   // Estados de busca e filtros (Chips)
   const [filtroTexto, setFiltroTexto] = useState('');
+  const [termoDebounced, setTermoDebounced] = useState('');
   const [tipoFiltroChip, setTipoFiltroChip] = useState('TODOS'); // 'TODOS' | 'CIDADE'
   const [ordenacaoAsc, setOrdenacaoAsc] = useState(true);
 
@@ -99,6 +102,92 @@ export function ClientesView({
   const [clienteHistorico, setClienteHistorico] = useState(null);
   const [pedidosHistorico, setPedidosHistorico] = useState([]);
 
+  // Referência do sentinela para detectar fim do scroll
+  const sentinelaRef = useRef(null);
+  const carregandoRef = useRef(false);
+
+  // Debounce da busca para evitar múltiplas queries ao digitar
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTermoDebounced(filtroTexto);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [filtroTexto]);
+
+  // Busca paginada diretamente no banco de dados (20 registros por vez)
+  const carregarPagina = useCallback(
+    async (novoOffset, reiniciar = false) => {
+      if (carregandoRef.current) return;
+      carregandoRef.current = true;
+      setCarregando(true);
+
+      try {
+        const resultado = await Route_db.listarClientesPaginado({
+          limit: PAGE_SIZE,
+          offset: novoOffset,
+          termo: termoDebounced,
+          tipoFiltro: tipoFiltroChip,
+          ordenacaoAsc,
+        });
+
+        const novosItens = Array.isArray(resultado?.dados) ? resultado.dados : [];
+        const total = Number(resultado?.total || 0);
+
+        setClientesLista((prev) =>
+          reiniciar ? novosItens : [...prev, ...novosItens]
+        );
+        setTotalRegistros(total);
+
+        const proximoOffset = novoOffset + novosItens.length;
+        setOffset(proximoOffset);
+        setTemMais(
+          novosItens.length === PAGE_SIZE && proximoOffset < total
+        );
+      } catch (e) {
+        if (typeof SecurityGuard?.logSecurityEvent === 'function') {
+          SecurityGuard.logSecurityEvent('CLIENTES_PAGINACAO_ERROR', e.message);
+        } else {
+          console.error('CLIENTES_PAGINACAO_ERROR:', e);
+        }
+      } finally {
+        carregandoRef.current = false;
+        setCarregando(false);
+      }
+    },
+    [termoDebounced, tipoFiltroChip, ordenacaoAsc]
+  );
+
+  // Reinicia a listagem na página 1 sempre que busca, chip ou ordenação mudar
+  useEffect(() => {
+    setClientesLista([]);
+    setOffset(0);
+    setTemMais(true);
+    carregarPagina(0, true);
+  }, [carregarPagina]);
+
+  // IntersectionObserver: dispara busca dos próximos 20 registros quando o scroll chega ao fim
+  useEffect(() => {
+    const elemento = sentinelaRef.current;
+    if (!elemento) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const alvo = entries[0];
+        if (alvo.isIntersecting && temMais && !carregandoRef.current) {
+          carregarPagina(offset, false);
+        }
+      },
+      {
+        root: null,
+        rootMargin: '180px',
+        threshold: 0.1,
+      }
+    );
+
+    observer.observe(elemento);
+    return () => observer.disconnect();
+  }, [temMais, offset, carregarPagina]);
+
   // Monta o endereço completo compatível com o form e com as colunas do SQLite
   const formatarEndereco = (c) => {
     if (c.endereco && c.endereco.trim()) {
@@ -111,37 +200,6 @@ export function ClientesView({
     return completo || 'Endereço não informado';
   };
 
-  // Filtra e ordena os clientes
-  const clientesFiltrados = useMemo(() => {
-    const termo = normalizarTexto(filtroTexto);
-
-    const lista = (Array.isArray(clientes) ? clientes : []).filter((c) => {
-      if (!termo) return true;
-      const nome = normalizarTexto(c.razao_social);
-      const fantasia = normalizarTexto(c.nome_fantasia);
-      const doc = normalizarTexto(c.cnpj || c.cnpj_cpf);
-      const end = normalizarTexto(formatarEndereco(c));
-      const tel = normalizarTexto(c.telefone);
-      const idStr = String(c.id);
-
-      if (tipoFiltroChip === 'CIDADE') {
-        return end.includes(termo);
-      }
-      return (
-        nome.includes(termo) ||
-        fantasia.includes(termo) ||
-        doc.includes(termo) ||
-        end.includes(termo) ||
-        tel.includes(termo) ||
-        idStr === termo
-      );
-    });
-
-    return [...lista].sort((a, b) => {
-      return ordenacaoAsc ? a.id - b.id : b.id - a.id;
-    });
-  }, [clientes, filtroTexto, tipoFiltroChip, ordenacaoAsc]);
-
   const limparMensagens = () => {
     setErro('');
     setSucesso('');
@@ -149,6 +207,7 @@ export function ClientesView({
 
   const handleLimparFiltros = () => {
     setFiltroTexto('');
+    setTermoDebounced('');
     setTipoFiltroChip('TODOS');
     setOrdenacaoAsc(true);
     setCardMenuAbertoId(null);
@@ -211,6 +270,12 @@ export function ClientesView({
       await Route_db.salvarCliente(form);
       setSucesso(form.id ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!');
       setForm(FORM_INICIAL);
+
+      // Recarrega a primeira página para refletir o cadastro/edição
+      setOffset(0);
+      setTemMais(true);
+      await carregarPagina(0, true);
+
       if (onAtualizarDados) {
         await onAtualizarDados();
       }
@@ -382,7 +447,7 @@ export function ClientesView({
                 cursor: 'pointer',
               }}
             >
-              <Trash2 size={20} />
+              <FunnelX size={20} />
               {!isMobile && <span style={{ fontSize: '0.82rem' }}>Limpar</span>}
             </button>
 
@@ -534,12 +599,12 @@ export function ClientesView({
             fontWeight: 400,
           }}
         >
-          {clientesFiltrados.length}{' '}
-          {clientesFiltrados.length === 1 ? 'registro' : 'registros'}
+          Exibindo {clientesLista.length} de {totalRegistros}{' '}
+          {totalRegistros === 1 ? 'registro' : 'registros'}
         </div>
 
         {/* 5. LISTA / GRID RESPONSIVO DE CARDS DE CLIENTES */}
-        {clientesFiltrados.length === 0 ? (
+        {!carregando && clientesLista.length === 0 ? (
           <div
             style={{
               backgroundColor: '#ffffff',
@@ -563,7 +628,7 @@ export function ClientesView({
               gap: isMobile ? '10px' : '14px',
             }}
           >
-            {clientesFiltrados.map((c) => {
+            {clientesLista.map((c) => {
               const nomeExibicao = c.nome_fantasia || c.razao_social || 'Sem nome';
               const enderecoExibicao = formatarEndereco(c);
               const telefoneExibicao = c.telefone || 'Telefone não informado';
@@ -746,6 +811,36 @@ export function ClientesView({
             })}
           </div>
         )}
+
+        {/* SENTINELA DE SCROLL INFINITO E FEEDBACK DE CARREGAMENTO */}
+        <div
+          ref={sentinelaRef}
+          style={{
+            padding: '20px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            color: '#4b5563',
+            fontSize: '0.85rem',
+          }}
+        >
+          {carregando && (
+            <>
+              <Loader2
+                size={18}
+                color="#0b57d0"
+                style={{ animation: 'spin 1s linear infinite' }}
+              />
+              <span>Carregando mais clientes...</span>
+            </>
+          )}
+          {!carregando && !temMais && clientesLista.length > 0 && (
+            <span style={{ color: '#6b7280', fontSize: '0.8rem' }}>
+              Todos os {totalRegistros} clientes foram carregados.
+            </span>
+          )}
+        </div>
       </main>
 
       {/* 6. BOTÃO FLUTUANTE (FAB +) RESPONSIVO */}
