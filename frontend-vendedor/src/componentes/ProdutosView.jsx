@@ -4,6 +4,7 @@ import {
   Filter,
   FunnelX,
   MoreVertical,
+  ChevronsLeft,
   Search,
   ArrowRight,
   Check,
@@ -53,7 +54,10 @@ const MENU_ITEMS = [
   { id: 'informacoes', label: 'Informações do Sistema', icon: Info },
 ];
 
-export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
+export function ProdutosView({
+  onVoltar,
+  onNavigate,
+  onLogout }) {
   const [larguraTela, setLarguraTela] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -299,7 +303,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
       setOffset(0);
       setTemMais(true);
       await carregarPagina(0, true);
-             
+
       setTimeout(() => {
         setModalFormAberto(false);
         limparMensagens();
@@ -485,7 +489,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                   cursor: 'pointer',
                 }}
               >
-                <MoreVertical size={20} />
+                <ChevronsLeft size={20} />
               </button>
             )}
           </div>
@@ -679,12 +683,12 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
               const valorNumerico = Number(p.preco_venda ?? p.preco_venda);
               const precoExibicao =
                 (p.preco !== undefined || p.preco_venda !== undefined) &&
-                !Number.isNaN(valorNumerico) &&
-                valorNumerico > 0
+                  !Number.isNaN(valorNumerico) &&
+                  valorNumerico > 0
                   ? valorNumerico.toLocaleString('pt-BR', {
-                      style: 'currency',
-                      currency: 'BRL',
-                    })
+                    style: 'currency',
+                    currency: 'BRL',
+                  })
                   : 'Preço não informado';
 
               return (

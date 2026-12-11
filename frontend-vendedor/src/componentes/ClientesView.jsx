@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Menu,
   Filter,
+  ChevronsLeft,
   FunnelX,
   MoreVertical,
   Search,
@@ -39,7 +40,7 @@ const FORM_INICIAL = {
   uf: '',
   cidade: '',
   bairro: '',
-  endereco: '',
+  logradouro: '',
   telefone: '',
   email: '',
   limite_credito: 0,
@@ -192,17 +193,24 @@ export function ClientesView({
     return () => observer.disconnect();
   }, [temMais, offset, carregarPagina]);
 
-  // Monta o endereço completo compatível com o form e com as colunas do SQLite
-  const formatarEndereco = (c) => {
-    if (c.endereco && c.endereco.trim()) {
-      const cidadeUf = [c.cidade, c.uf].filter(Boolean).join(' - ');
-      return cidadeUf ? `${c.endereco} • ${cidadeUf}` : c.endereco;
-    }
-    const partesRua = [c.logradouro, c.numero, c.bairro].filter(Boolean).join(', ');
-    const cidadeUf = [c.cidade, c.uf].filter(Boolean).join(' - ');
-    const completo = [partesRua, cidadeUf].filter(Boolean).join(' • ');
-    return completo || 'Endereço não informado';
-  };
+// Monta o endereço completo compatível com o form (endereco) e com as colunas do SQLite (logradouro)
+const formatarEndereco = (c) => {
+  if (!c) return 'Endereço não informado';
+
+  const rua = (c.logradouro || '').trim();
+  const partesRua = [rua, c.numero, c.bairro]
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+    .join(', ');
+
+  const cidadeUf = [c.cidade, c.uf]
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+    .join(' - ');
+
+  return [partesRua, cidadeUf].filter(Boolean).join(' • ') || 'Endereço não informado';
+};
+
 
   const limparMensagens = () => {
     setErro('');
@@ -243,15 +251,11 @@ export function ClientesView({
       }
 
       const cliente = Array.isArray(dados) ? dados[0] : dados;
-      const enderecoMontado =
-        cliente.endereco ||
-        [cliente.logradouro, cliente.numero, cliente.bairro].filter(Boolean).join(', ');
 
       setForm((prev) => ({
         ...prev,
         ...cliente,
         cnpj_cpf: cliente.cnpj_cpf || prev.cnpj_cpf,
-        endereco: enderecoMontado,
       }));
       setSucesso('Dados cadastrais preenchidos via consulta CNPJ.');
     } catch (e) {
@@ -272,7 +276,7 @@ export function ClientesView({
     limparMensagens();
     try {
 
-      const payload = {
+      const xCliente = {
         ...form,
         cnpj_cpf: form.cnpj_cpf || '',
         razao_social: form.razao_social || '',
@@ -280,17 +284,17 @@ export function ClientesView({
         cep: form.cep || '',
         uf: form.uf || '',
         cidade: form.cidade || '',
-        endereco: form.endereco || '',
+        logradouro: form.logradouro || '',
         telefone: form.telefone || '',
         email: form.email || '',
         limite_credito: Number(form.limite_credito) || 0,  
       };
 
+      await Route_db.salvarCliente(xCliente);
+ 
       if (form.id) {
-        await Route_db.salvarCliente(form.id, payload);
         setSucesso('Cliente atualizado com sucesso!');
       } else {
-        await Route_db.inserirCliente(payload);
         setSucesso('Cliente cadastrado com sucesso!');
       }
 
@@ -337,8 +341,8 @@ export function ClientesView({
       uf: cliente.uf || '',
       cidade: cliente.cidade || '',
       bairro: cliente.bairro || '',
-      endereco:
-        cliente.endereco || [cliente.logradouro, cliente.numero].filter(Boolean).join(', '),
+      logradouro:
+      cliente.logradouro || [cliente.logradouro, cliente.numero].filter(Boolean).join(', '),
       telefone: cliente.telefone || '',
       email: cliente.email || '',
       limite_credito: cliente.limite_credito || 0,
@@ -494,7 +498,7 @@ export function ClientesView({
                   cursor: 'pointer',
                 }}
               >
-                <MoreVertical size={20} />
+                <ChevronsLeft size={20} />
               </button>
             )}
           </div>
@@ -1007,7 +1011,7 @@ export function ClientesView({
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="text"
-                    placeholder="00.000.000/0001-00"
+                    placeholder="00.000.000/0000-00"
                     value={form.cnpj_cpf}
                     onChange={(e) => setForm({ ...form, cnpj_cpf: e.target.value })}
                     style={{
@@ -1137,8 +1141,8 @@ export function ClientesView({
                 <input
                   type="text"
                   placeholder="Logradouro, número e bairro"
-                  value={form.endereco}
-                  onChange={(e) => setForm({ ...form, endereco: e.target.value })}
+                  value={form.logradouro}
+                  onChange={(e) => setForm({ ...form, logradouro: e.target.value })}
                   style={{
                     border: '1px solid #d1d5db',
                     padding: '9px 10px',

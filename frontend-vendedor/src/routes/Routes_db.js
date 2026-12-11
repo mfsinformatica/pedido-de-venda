@@ -101,6 +101,11 @@ export class Route_db {
   }
 
   static async salvarCliente(clienteObj) {
+  
+    if (!clienteObj || typeof clienteObj !== 'object') {
+    throw new Error('Dados do cliente não fornecidos ou inválidos para salvamento.');
+  }
+    
     const dadosNormalizados = {
       ...clienteObj,
       cnpj_cpf: (clienteObj.cnpj_cpf || clienteObj.cnpj || '').replace(/\D/g, ''),
@@ -113,7 +118,7 @@ export class Route_db {
     }
 
     if (clienteObj.id) {
-      await sqliteService.runPrepared(
+        await sqliteService.runPrepared(
         `UPDATE clientes
          SET cnpj_cpf = ?, razao_social = ?, nome_fantasia = ?, cep = ?, logradouro = ?, numero = ?, bairro = ?, cidade = ?, uf = ?, telefone = ?, email = ?, limite_credito = ?, sincronizado = 0
          WHERE id = ?`,

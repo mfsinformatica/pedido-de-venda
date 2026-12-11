@@ -247,7 +247,13 @@ export default function App() {
           />
         )}
 
-        {home === "produtos" && <ProdutosView />}
+        {home === "produtos" && 
+          <ProdutosView 
+          onVoltar={() => setHome("home")}
+          onNavigate={setHome}
+          onLogout={handleLogout}
+          />}
+          
         {home === "pedidos" && (
           <PedidosView
             onPedidoSalvo={async () => {
