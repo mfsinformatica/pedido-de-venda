@@ -7,7 +7,7 @@ import {
   Search,
   ArrowRight,
   Check,
-  Users,
+  Package,
   Plus,
   X,
   Edit3,
@@ -15,7 +15,7 @@ import {
   CheckCircle2,
   Home,
   ShoppingCart,
-  Package,
+  Users,
   Briefcase,
   BarChart3,
   RefreshCw,
@@ -24,6 +24,7 @@ import {
   Info,
   LogOut,
   Loader2,
+  ChevronDown,
 } from 'lucide-react';
 import { Route_db } from '../routes/Routes_db';
 import { SecurityGuard } from '../security/SecurityGuard';
@@ -34,9 +35,9 @@ const FORM_INICIAL = {
   id: null,
   ean: '',
   nome: '',
-  categoria: '',
+  categoria_id: '',
   estoque: '',
-  preco: ''
+  preco_venda: '',
 };
 
 const MENU_ITEMS = [
@@ -53,7 +54,6 @@ const MENU_ITEMS = [
 ];
 
 export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
-  // Responsividade dinâmica (Mobile / Tablet / Desktop)
   const [larguraTela, setLarguraTela] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -79,12 +79,11 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
   const [temMais, setTemMais] = useState(true);
   const [carregando, setCarregando] = useState(false);
 
-  // Estados de busca e filtros (Chips)
+  // Estados de busca e filtros (Combobox de Categoria)
   const [categoriaSelecionada, setCategoriaSelecionada] = useState('TODAS');
   const [categorias, setCategorias] = useState([]);
   const [filtroTexto, setFiltroTexto] = useState('');
   const [termoDebounced, setTermoDebounced] = useState('');
-  const [tipoFiltroChip, setTipoFiltroChip] = useState('TODOS'); // 'TODOS' | 'CIDADE'
   const [ordenacaoAsc, setOrdenacaoAsc] = useState(true);
 
   // Estados do formulário e feedback
@@ -97,11 +96,10 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
   const [produtoHistorico, setProdutoHistorico] = useState(null);
   const [pedidosHistorico, setPedidosHistorico] = useState([]);
 
-  // Referências para controle do infinite scroll
   const sentinelaRef = useRef(null);
   const carregandoRef = useRef(false);
 
-  // Carrega as categorias uma única vez ao montar o componente
+  // Carrega as categorias do SQLite via Route_db.listarCategorias()
   useEffect(() => {
     let ativo = true;
 
@@ -120,13 +118,12 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     }
 
     carregarCategorias();
-
     return () => {
       ativo = false;
     };
   }, []);
 
-  // Debounce da busca para evitar múltiplas queries ao digitar
+  // Debounce da busca textual
   useEffect(() => {
     const timer = setTimeout(() => {
       setTermoDebounced(filtroTexto);
@@ -135,8 +132,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     return () => clearTimeout(timer);
   }, [filtroTexto]);
 
-
-  // Busca paginada diretamente no banco de dados (20 registros por vez)
+  // Busca paginada considerando termoDebounced e categoriaSelecionada
   const carregarPagina = useCallback(
     async (novoOffset, reiniciar = false) => {
       if (carregandoRef.current) return;
@@ -148,12 +144,10 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
           limit: PAGE_SIZE,
           offset: novoOffset,
           termo: termoDebounced,
-          categoriaId: categoriaSelecionada, // Substitua pelo estado da sua categoria (ex: tipoFiltroChip)
+          categoriaId: categoriaSelecionada,
           ordenacaoAsc,
         });
-        
 
-        // A rota retorna { items, total }, e não { dados, total }
         const novosItens = Array.isArray(resultado?.items) ? resultado.items : [];
         const total = Number(resultado?.total || 0);
 
@@ -164,9 +158,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
 
         const proximoOffset = novoOffset + novosItens.length;
         setOffset(proximoOffset);
-        setTemMais(
-          novosItens.length === PAGE_SIZE && proximoOffset < total
-        );
+        setTemMais(novosItens.length === PAGE_SIZE && proximoOffset < total);
       } catch (e) {
         if (typeof SecurityGuard?.logSecurityEvent === 'function') {
           SecurityGuard.logSecurityEvent('PRODUTOS_PAGINACAO_ERROR', e.message);
@@ -178,11 +170,10 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
         setCarregando(false);
       }
     },
-    [termoDebounced, categoriaSelecionada, ordenacaoAsc] // Atualize a dependência aqui também
+    [termoDebounced, categoriaSelecionada, ordenacaoAsc]
   );
 
-
-  // Reinicia a listagem na página 1 sempre que busca, chip ou ordenação mudar
+  // Reinicia listagem ao alterar busca, categoria ou ordenação
   useEffect(() => {
     setProdutosLista([]);
     setOffset(0);
@@ -190,7 +181,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     carregarPagina(0, true);
   }, [carregarPagina]);
 
-  // IntersectionObserver: dispara busca dos próximos 20 registros quando o scroll chega ao fim
+  // IntersectionObserver para scroll infinito
   useEffect(() => {
     const elemento = sentinelaRef.current;
     if (!elemento) return;
@@ -213,37 +204,26 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     return () => observer.disconnect();
   }, [temMais, offset, carregarPagina]);
 
-  // Monta o endereço completo compatível com o form e com as colunas do SQLite
   const formatarDetalheProduto = (p) => {
-  if (!p) return 'Detalhes não informados';
+    if (!p) return 'Detalhes não informados';
 
-  const ean = (p.ean || p.ean)?.toString().trim();
+    const ean = (p.codigo_barras || p.ean)?.toString().trim();
+    const categoria = p.nome_categoria || p.categoria_nome || p.categoria;
+    const qtdEstoque = p.estoque_atual ?? p.estoque;
 
-  const categoria = p.categoria_nome || p.categoria;
+    const estoque =
+      qtdEstoque !== undefined && qtdEstoque !== null
+        ? `Estoque: ${qtdEstoque}`
+        : 'Sem estoque';
 
-  const estoque =
-    p.estoque !== undefined && p.estoque !== null
-      ? 'Estoque: ${p.estoque}' : 'Sem estoque';
+    const partes = [
+      ean ? `EAN: ${ean}` : 'Sem EAN',
+      categoria && categoria !== 'Sem categoria' ? categoria : null,
+      estoque,
+    ].filter(Boolean);
 
-  const valorNumerico = Number(p.preco ?? p.valor);
-
-  const preco =
-    p.preco !== undefined && p.preco !== null && !Number.isNaN(valorNumerico)
-      ? valorNumerico.toLocaleString('pt-BR', {
-          style: 'currency',
-          currency: 'BRL',
-        })
-      : null;
-
-  const partes = [
-    ean ? `EAN: ${ean}` : 'Sem EAN',
-    categoria,
-    estoque,
-    preco,
-  ].filter(Boolean);
-
-  return partes.length > 0 ? partes.join(' • ') : 'Detalhes não informados';
-};
+    return partes.length > 0 ? partes.join(' • ') : 'Detalhes não informados';
+  };
 
   const limparMensagens = () => {
     setErro('');
@@ -253,7 +233,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
   const handleLimparFiltros = () => {
     setFiltroTexto('');
     setTermoDebounced('');
-    setTipoFiltroChip('TODOS');
+    setCategoriaSelecionada('TODAS');
     setOrdenacaoAsc(true);
     setCardMenuAbertoId(null);
   };
@@ -263,23 +243,22 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     limparMensagens();
     setBuscandoEan(true);
     try {
-      let dados = await Route_db.buscarProdutoPorEAN(form.ean);
-
-      const vazio =
-        !dados ||
-        (Array.isArray(dados) ? dados.length === 0 : Object.keys(dados).length === 0);
+      const dados = await Route_db.buscarProdutoPorEAN(form.ean);
+      if (!dados) {
+        setErro('Nenhum produto encontrado para este EAN.');
+        return;
+      }
 
       const produto = Array.isArray(dados) ? dados[0] : dados;
-
-      const produtoMontado =
-        produto.nome ||
-        [produto.ean, produto.categoria].filter(Boolean).join(', ');
 
       setForm((prev) => ({
         ...prev,
         ...produto,
-        ean: produto.ean || prev.ean,
-        nome: produtoMontado,
+        ean: produto.codigo_barras || produto.ean || prev.ean,
+        nome: produto.nome || prev.nome,
+        categoria_id: produto.categoria_id || '',
+        estoque: produto.estoque_atual ?? produto.estoque ?? '',
+        preco_venda: produto.preco_venda ?? produto.preco_venda ?? '',
       }));
       setSucesso('Dados cadastrais preenchidos via consulta EAN.');
     } catch (e) {
@@ -299,18 +278,28 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     e.preventDefault();
     limparMensagens();
     try {
-      await Route_db.salvarProduto(form);
-      setSucesso(form.id ? 'Produto atualizado com sucesso!' : 'Produto cadastrado com sucesso!');
-      setForm(FORM_INICIAL);
 
-      // Recarrega a primeira página para refletir o cadastro/edição
+      const payload = {
+        ...form,
+        codigo_barras: form.ean,
+        categoria_id: form.categoria_id ? Number(form.categoria_id) : null,
+        estoque_atual: Number(form.estoque || 0),
+        preco_venda: Number(String(form.preco_venda || 0).replace(',', '.')) || 0,
+      };
+
+      if (form.id) {
+        await Route_db.atualizarProduto(form.id, payload);
+        setSucesso('Produto atualizado com sucesso!');
+      } else {
+        await Route_db.inserirProduto(payload);
+        setSucesso('Produto cadastrado com sucesso!');
+      }
+
+      setForm(FORM_INICIAL);
       setOffset(0);
       setTemMais(true);
       await carregarPagina(0, true);
-
-      //    if (onAtualizarDados) {
-      //      await onAtualizarDados();
-      //    }
+             
       setTimeout(() => {
         setModalFormAberto(false);
         limparMensagens();
@@ -337,11 +326,11 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     setCardMenuAbertoId(null);
     setForm({
       id: produto.id,
-      ean: produto.ean || '',
+      ean: produto.codigo_barras || produto.ean || '',
       nome: produto.nome || '',
-      categoria: produto.categoria || '',
-      estoque: produto.estoque || '',
-      preco: produto.preco || '',
+      categoria_id: produto.categoria_id ? String(produto.categoria_id) : '',
+      preco_venda: produto.preco_venda ?? produto.preco_venda ?? '',
+      estoque: produto.estoque_atual ?? produto.estoque ?? '',
     });
     setModalFormAberto(true);
   };
@@ -351,7 +340,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
     setCardMenuAbertoId(null);
     try {
       const lista = await Route_db.historicoComprasPorProduto(produto.id);
-      setProdutopHistorico(produto);
+      setProdutoHistorico(produto);
       setPedidosHistorico(Array.isArray(lista) ? lista : []);
     } catch (e) {
       setErro('Não foi possível carregar o histórico de compras.');
@@ -366,6 +355,8 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
       onVoltar();
     }
   };
+
+  const isTodasCategorias = categoriaSelecionada === 'TODAS';
 
   return (
     <div
@@ -437,12 +428,12 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
             </h1>
           </div>
 
-          {/* Direita: Ícones de Ação (Filtro, Limpar, Mais opções) */}
+          {/* Direita: Ícones de Ação */}
           <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '4px' : '8px' }}>
             <button
               type="button"
               onClick={() => setOrdenacaoAsc((prev) => !prev)}
-              title={ordenacaoAsc ? 'Ordenar: Mais recentes primeiro' : 'Ordenar: Mais antigos primeiro'}
+              title={ordenacaoAsc ? 'Ordenar: Mais antigos primeiro' : 'Ordenar: Mais recentes primeiro'}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -560,62 +551,88 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
           )}
         </div>
 
-        {/* 3. CHIPS DE FILTRO HORIZONTAIS */}
+        {/* 3. BARRA DE FILTROS COM COMBOBOX DE CATEGORIA */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
+            flexWrap: 'wrap',
             gap: '8px',
-            overflowX: 'auto',
             padding: '12px 0 8px 0',
-            scrollbarWidth: 'none',
           }}
         >
+          {/* Chip de Reset Rápido para Todos */}
           <button
             type="button"
-            onClick={() => setTipoFiltroChip('TODOS')}
+            onClick={() => setCategoriaSelecionada('TODAS')}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
               padding: '6px 12px',
               borderRadius: '8px',
-              border: 'none',
-              backgroundColor: tipoFiltroChip === 'TODOS' ? '#dce6f7' : '#e5e7eb',
-              color: '#1e293b',
+              border: isTodasCategorias ? '1px solid #bfdbfe' : '1px solid transparent',
+              backgroundColor: isTodasCategorias ? '#dce6f7' : '#e5e7eb',
+              color: isTodasCategorias ? '#0b57d0' : '#1e293b',
               fontSize: '0.82rem',
               fontWeight: 500,
               whiteSpace: 'nowrap',
               cursor: 'pointer',
+              height: '34px',
             }}
           >
-            {tipoFiltroChip === 'TODOS' && <Check size={15} strokeWidth={2.5} />}
+            {isTodasCategorias && <Check size={15} strokeWidth={2.5} />}
             <span>Filtro: Todos os Produtos</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              setTipoFiltroChip((prev) => (prev === 'CATEGORIA' ? 'TODOS' : 'CATEGORIA'))
-            }
+          {/* Combobox de Categorias */}
+          <div
             style={{
+              position: 'relative',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: tipoFiltroChip === 'CATEGORIA' ? '#dce6f7' : '#e5e7eb',
-              color: '#1e293b',
-              fontSize: '0.82rem',
-              fontWeight: 500,
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
+              minWidth: isMobile ? '185px' : '230px',
             }}
           >
-            {tipoFiltroChip === 'CATEGORIA' && <Check size={15} strokeWidth={2.5} />}
-            <span>Categoria</span>
-          </button>
+            <select
+              aria-label="Filtrar por categoria"
+              value={categoriaSelecionada}
+              onChange={(e) => setCategoriaSelecionada(e.target.value)}
+              style={{
+                appearance: 'none',
+                WebkitAppearance: 'none',
+                MozAppearance: 'none',
+                width: '100%',
+                height: '34px',
+                padding: '0 32px 0 12px',
+                borderRadius: '8px',
+                border: !isTodasCategorias ? '1px solid #0b57d0' : '1px solid #cbd5e1',
+                backgroundColor: !isTodasCategorias ? '#dce6f7' : '#ffffff',
+                color: !isTodasCategorias ? '#0b57d0' : '#1e293b',
+                fontSize: '0.82rem',
+                fontWeight: !isTodasCategorias ? 600 : 500,
+                cursor: 'pointer',
+                outline: 'none',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+              }}
+            >
+              <option value="TODAS">Categoria: Todas</option>
+              {categorias.map((cat) => (
+                <option key={cat.id} value={String(cat.id)}>
+                  {cat.nome}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={15}
+              color={!isTodasCategorias ? '#0b57d0' : '#4b5563'}
+              style={{
+                position: 'absolute',
+                right: '10px',
+                pointerEvents: 'none',
+              }}
+            />
+          </div>
         </div>
 
         {/* 4. CONTADOR DE REGISTROS */}
@@ -657,9 +674,18 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
             }}
           >
             {produtosLista.map((p) => {
-              const nomeExibicao = p.ean || p.nome || 'Sem nome';
+              const nomeExibicao = p.nome || p.codigo_barras || p.ean || 'Sem nome';
               const detalheProdutoExibicao = formatarDetalheProduto(p);
-              const precoExibicao = p.preco || 'Preço não informado';
+              const valorNumerico = Number(p.preco_venda ?? p.preco_venda);
+              const precoExibicao =
+                (p.preco !== undefined || p.preco_venda !== undefined) &&
+                !Number.isNaN(valorNumerico) &&
+                valorNumerico > 0
+                  ? valorNumerico.toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })
+                  : 'Preço não informado';
 
               return (
                 <div
@@ -694,7 +720,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                       marginTop: '2px',
                     }}
                   >
-                    <Users size={18} />
+                    <Package size={18} />
                   </div>
 
                   {/* Bloco Central */}
@@ -840,7 +866,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
           </div>
         )}
 
-        {/* SENTINELA DE SCROLL INFINITO E FEEDBACK DE CARREGAMENTO */}
+        {/* SENTINELA DE SCROLL INFINITO */}
         <div
           ref={sentinelaRef}
           style={{
@@ -871,7 +897,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
         </div>
       </main>
 
-      {/* 6. BOTÃO FLUTUANTE (FAB +) RESPONSIVO */}
+      {/* 6. BOTÃO FLUTUANTE (FAB +) */}
       <button
         type="button"
         onClick={handleAbrirNovo}
@@ -1070,11 +1096,9 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>
                   Categoria
                 </label>
-                <input
-                  type="text"
-                  placeholder="Nome da categoria"
-                  value={form.categoria}
-                  onChange={(e) => setForm({ ...form, categoria: e.target.value })}
+                <select
+                  value={form.categoria_id}
+                  onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}
                   style={{
                     border: '1px solid #d1d5db',
                     padding: '9px 10px',
@@ -1082,8 +1106,17 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                     width: '100%',
                     boxSizing: 'border-box',
                     fontSize: '0.9rem',
+                    backgroundColor: '#ffffff',
+                    color: '#111827',
                   }}
-                />
+                >
+                  <option value="">Sem categoria</option>
+                  {categorias.map((cat) => (
+                    <option key={cat.id} value={String(cat.id)}>
+                      {cat.nome}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '85px 1fr', gap: '8px' }}>
@@ -1093,10 +1126,9 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                   </label>
                   <input
                     type="number"
-                    maxLength={2}
                     placeholder="0"
                     value={form.estoque}
-                    onChange={(e) => setForm({ ...form, estoque: e.target.value})}
+                    onChange={(e) => setForm({ ...form, estoque: e.target.value })}
                     style={{
                       border: '1px solid #d1d5db',
                       padding: '9px 10px',
@@ -1104,7 +1136,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                       display: 'block',
                       width: '100%',
                       boxSizing: 'border-box',
-                      fontVariantNumeric: 'tabular-nums', 
+                      fontVariantNumeric: 'tabular-nums',
                       fontSize: '0.9rem',
                     }}
                     required
@@ -1116,9 +1148,9 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
                   </label>
                   <input
                     type="text"
-                    placeholder="Preço"
-                    value={form.preco}
-                    onChange={(e) => setForm({ ...form, preco: e.target.value })}
+                    placeholder="Preço Venda"
+                    value={form.preco_venda}
+                    onChange={(e) => setForm({ ...form, preco_venda: e.target.value })}
                     style={{
                       border: '1px solid #d1d5db',
                       padding: '9px 10px',
@@ -1174,7 +1206,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
       {/* MODAL DE HISTÓRICO DE COMPRAS */}
       {produtoHistorico && (
         <div
-          onClick={() => setProdutopHistorico(null)}
+          onClick={() => setProdutoHistorico(null)}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1213,7 +1245,7 @@ export function ProdutosView({ onVoltar, onNavigate, onLogout }) {
               </h3>
               <button
                 type="button"
-                onClick={() => setProdutopHistorico(null)}
+                onClick={() => setProdutoHistorico(null)}
                 style={{ background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer' }}
               >
                 <X size={20} />

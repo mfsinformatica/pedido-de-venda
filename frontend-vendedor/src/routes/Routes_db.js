@@ -276,7 +276,7 @@ export class Route_db {
    * Busca exata de produto pelo código de barras
    */
 
-  async buscarProdutoPorEAN(ean) {
+  static async buscarProdutoPorEAN(ean) {
     const codigo = SecurityGuard.sanitizeInput(String(ean || '').trim());
     if (!codigo) return null;
 
@@ -315,7 +315,7 @@ export class Route_db {
   /**
    * Lista todas as categorias para o filtro e seleção no cadastro
    */
-  
+
   static async listarCategorias() {
     const rows = await sqliteService.queryPrepared(
       `SELECT id, nome FROM categoria ORDER BY nome ASC`,
@@ -327,36 +327,55 @@ export class Route_db {
   /**
    * Insere um novo produto
    */
-  async inserirProduto(dados) {
+  static async salvarProduto(dados) {
     const imagensJson = JSON.stringify(Array.isArray(dados.imagens) ? dados.imagens : []);
-    await sqliteService.queryPrepared(
-      `INSERT INTO produtos (nome, codigo_barras, categoria_id, preco, estoque_atual, imagens)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        SecurityGuard.sanitizeInput(dados.nome),
-        SecurityGuard.sanitizeInput(dados.codigo_barras || ''),
-        dados.categoria_id ? Number(dados.categoria_id) : null,
-        Number(dados.preco || 0),
-        Number(dados.estoque_atual || 0),
-        imagensJson,
-      ]
+    const nome = SecurityGuard.sanitizeInput(dados.nome || '');
+    const codigoBarras = SecurityGuard.sanitizeInput(dados.codigo_barras || dados.ean || '').trim();
+    const categoriaId = dados.categoria_id ? Number(dados.categoria_id) : null;
+    const precoVenda = Number(String(dados.preco_venda ?? dados.preco ?? 0).replace(',', '.')) || 0;
+    const estoqueAtual = Number(dados.estoque_atual ?? dados.estoque ?? 0) || 0;
+    const produtoId = dados.id !== null && dados.id !== undefined && dados.id !== '' ? Number(dados.id) : null;
+
+    if (!codigoBarras) {
+      throw new Error('O código de barras (EAN) é obrigatório.');
+    }
+
+    // Verifica se o código de barras já existe em OUTRO produto
+    const duplicados = await sqliteService.queryPrepared(
+      produtoId
+        ? 'SELECT id, nome FROM produtos WHERE codigo_barras = ? AND id <> ?'
+        : 'SELECT id, nome FROM produtos WHERE codigo_barras = ?',
+      produtoId ? [codigoBarras, produtoId] : [codigoBarras]
     );
+
+    if (Array.isArray(duplicados) && duplicados.length > 0) {
+      throw new Error(`Já existe outro produto (#${duplicados[0].id} - ${duplicados[0].nome}) cadastrado com o EAN "${codigoBarras}".`);
+    }
+
+    await sqliteService.runPrepared(
+        `INSERT INTO produtos (nome, codigo_barras, categoria_id, preco_venda, estoque_atual, imagens)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [nome, codigoBarras, categoriaId, precoVenda, estoqueAtual, imagensJson]
+      );
+
+      sqliteService.logAudit('INFO', `Produto cadastrado: ${nome}`);
   }
 
   /**
    * Atualiza um produto existente
    */
-  async atualizarProduto(id, dados) {
+  
+  static async atualizarProduto(id, dados) {
     const imagensJson = JSON.stringify(Array.isArray(dados.imagens) ? dados.imagens : []);
     await sqliteService.queryPrepared(
       `UPDATE produtos
-       SET nome = ?, codigo_barras = ?, categoria_id = ?, preco = ?, estoque_atual = ?, imagens = ?
+       SET nome = ?, codigo_barras = ?, categoria_id = ?, preco_venda = ?, estoque_atual = ?, imagens = ?
        WHERE id = ?`,
       [
         SecurityGuard.sanitizeInput(dados.nome),
         SecurityGuard.sanitizeInput(dados.codigo_barras || ''),
         dados.categoria_id ? Number(dados.categoria_id) : null,
-        Number(dados.preco || 0),
+        Number(dados.preco_venda || 0),
         Number(dados.estoque_atual || 0),
         imagensJson,
         Number(id),
@@ -367,7 +386,7 @@ export class Route_db {
   /**
    * Exclui um produto pelo ID
    */
-  async excluirProduto(id) {
+  static async excluirProduto(id) {
     await sqliteService.queryPrepared(`DELETE FROM produtos WHERE id = ?`, [Number(id)]);
   }
 
@@ -483,13 +502,12 @@ export class Route_db {
     if (Array.isArray(dadosAtualizados.produtos)) {
       for (const prod of dadosAtualizados.produtos) {
         await sqliteService.runPrepared(
-          `INSERT OR REPLACE INTO produtos (id, codigo_barras, nome, descricao, categoria_id, preco_venda, estoque_atual, aliq_icms, aliq_ibs, aliq_cbs, aliq_is, imagens)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO produtos (id, codigo_barras, nome, categoria_id, preco_venda, estoque_atual, aliq_icms, aliq_ibs, aliq_cbs, aliq_is, imagens)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             prod.id,
             prod.codigo_barras,
             prod.nome,
-            prod.descricao,
             prod.categoria_id,
             prod.preco_venda,
             prod.estoque_atual,

@@ -32,15 +32,19 @@ const PAGE_SIZE = 20;
 
 const FORM_INICIAL = {
   id: null,
-  cnpj: '',
+  cnpj_cpf: '',
   razao_social: '',
   nome_fantasia: '',
+  cep: '',
   uf: '',
   cidade: '',
+  bairro: '',
   endereco: '',
   telefone: '',
+  email: '',
+  limite_credito: 0,
 };
-
+  
 const MENU_ITEMS = [
   { id: 'home', label: 'Início (Painel)', icon: Home },
   { id: 'pedidos', label: 'Emissão de Pedidos', icon: ShoppingCart },
@@ -94,7 +98,7 @@ export function ClientesView({
 
   // Estados do formulário e feedback
   const [form, setForm] = useState(FORM_INICIAL);
-  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [buscandoCnpjCPF, setBuscandoCnpjCPF] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
 
@@ -216,16 +220,16 @@ export function ClientesView({
   // Consulta CNPJ
   const handleBuscarCNPJ = async () => {
     limparMensagens();
-    setBuscandoCnpj(true);
+    setBuscandoCnpjCPF(true);
     try {
-      let dados = await Route_db.buscarClientePorCNPJ(form.cnpj);
+      let dados = await Route_db.buscarClientePorCNPJ(form.cnpj_cpf);
 
       const vazio =
         !dados ||
         (Array.isArray(dados) ? dados.length === 0 : Object.keys(dados).length === 0);
 
       if (vazio) {
-        dados = await Route_db.consultarCnpjExterno(form.cnpj);
+        dados = await Route_db.consultarCnpjExterno(form.cnpj_cpf);
       }
 
       const aindaVazio =
@@ -246,7 +250,7 @@ export function ClientesView({
       setForm((prev) => ({
         ...prev,
         ...cliente,
-        cnpj: cliente.cnpj || cliente.cnpj_cpf || prev.cnpj,
+        cnpj_cpf: cliente.cnpj_cpf || prev.cnpj_cpf,
         endereco: enderecoMontado,
       }));
       setSucesso('Dados cadastrais preenchidos via consulta CNPJ.');
@@ -258,7 +262,7 @@ export function ClientesView({
       }
       setErro(e.message || 'Não foi possível consultar o CNPJ.');
     } finally {
-      setBuscandoCnpj(false);
+      setBuscandoCnpjCPF(false);
     }
   };
 
@@ -267,11 +271,31 @@ export function ClientesView({
     e.preventDefault();
     limparMensagens();
     try {
-      await Route_db.salvarCliente(form);
-      setSucesso(form.id ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!');
-      setForm(FORM_INICIAL);
+
+      const payload = {
+        ...form,
+        cnpj_cpf: form.cnpj_cpf || '',
+        razao_social: form.razao_social || '',
+        nome_fantasia: form.nome_fantasia || '',
+        cep: form.cep || '',
+        uf: form.uf || '',
+        cidade: form.cidade || '',
+        endereco: form.endereco || '',
+        telefone: form.telefone || '',
+        email: form.email || '',
+        limite_credito: Number(form.limite_credito) || 0,  
+      };
+
+      if (form.id) {
+        await Route_db.salvarCliente(form.id, payload);
+        setSucesso('Cliente atualizado com sucesso!');
+      } else {
+        await Route_db.inserirCliente(payload);
+        setSucesso('Cliente cadastrado com sucesso!');
+      }
 
       // Recarrega a primeira página para refletir o cadastro/edição
+      setForm(FORM_INICIAL);    
       setOffset(0);
       setTemMais(true);
       await carregarPagina(0, true);
@@ -300,20 +324,24 @@ export function ClientesView({
     setModalFormAberto(true);
   };
 
+
   const handleEditar = (cliente) => {
     limparMensagens();
     setCardMenuAbertoId(null);
     setForm({
       id: cliente.id,
-      cnpj: cliente.cnpj || cliente.cnpj_cpf || '',
+      cnpj_cpf: cliente.cnpj_cpf || '',
       razao_social: cliente.razao_social || '',
       nome_fantasia: cliente.nome_fantasia || '',
+      cep: cliente.cep || '',
       uf: cliente.uf || '',
       cidade: cliente.cidade || '',
+      bairro: cliente.bairro || '',
       endereco:
-        cliente.endereco ||
-        [cliente.logradouro, cliente.numero, cliente.bairro].filter(Boolean).join(', '),
+        cliente.endereco || [cliente.logradouro, cliente.numero].filter(Boolean).join(', '),
       telefone: cliente.telefone || '',
+      email: cliente.email || '',
+      limite_credito: cliente.limite_credito || 0,
     });
     setModalFormAberto(true);
   };
@@ -980,8 +1008,8 @@ export function ClientesView({
                   <input
                     type="text"
                     placeholder="00.000.000/0001-00"
-                    value={form.cnpj}
-                    onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
+                    value={form.cnpj_cpf}
+                    onChange={(e) => setForm({ ...form, cnpj_cpf: e.target.value })}
                     style={{
                       border: '1px solid #d1d5db',
                       padding: '9px 10px',
@@ -994,7 +1022,7 @@ export function ClientesView({
                   />
                   <button
                     type="button"
-                    disabled={buscandoCnpj}
+                    disabled={buscandoCnpjCPF}
                     onClick={handleBuscarCNPJ}
                     style={{
                       backgroundColor: '#0b57d0',
@@ -1012,7 +1040,7 @@ export function ClientesView({
                     }}
                   >
                     <Search size={15} />
-                    <span>{buscandoCnpj ? 'Buscando...' : 'Consultar'}</span>
+                    <span>{buscandoCnpjCPF ? 'Buscando...' : 'Consultar'}</span>
                   </button>
                 </div>
               </div>

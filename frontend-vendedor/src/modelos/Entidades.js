@@ -68,7 +68,6 @@ export class Produtos {
     id = null,
     codigo_barras = '',
     nome = '',
-    descricao = '',
     categoria_id = null,
     preco_venda = 0,
     estoque_atual = 0,
@@ -81,7 +80,6 @@ export class Produtos {
     this.id = id;
     this.codigo_barras = SecurityGuard.sanitizeInput(codigo_barras);
     this.nome = SecurityGuard.sanitizeInput(nome);
-    this.descricao = SecurityGuard.sanitizeInput(descricao);
     this.categoria_id = categoria_id;
     this.preco_venda = Number(preco_venda) || 0;
     this.estoque_atual = Number(estoque_atual) || 0;
